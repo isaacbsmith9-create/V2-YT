@@ -1445,6 +1445,10 @@ img, video, canvas, svg { max-width: 100%; }
     <!-- Filters -->
     <div class="po-filters">
       <div class="po-seg-row">
+        <span class="po-seg-label">Program</span>
+        <div class="po-seg-control" id="progSeg"></div>
+      </div>
+      <div class="po-seg-row">
         <span class="po-seg-label">Gym</span>
         <div class="po-seg-control" id="gymSeg"></div>
       </div>
@@ -1718,6 +1722,7 @@ img, video, canvas, svg { max-width: 100%; }
     s.days  = (Array.isArray(s.days)  && s.days.length)  ? s.days  : CONFIG.days.slice();
     s.exercises = Array.isArray(s.exercises) ? s.exercises : buildDefaultExercises();
     s.logs = (s.logs && typeof s.logs === 'object') ? s.logs : {};
+    s.program = (s.program === 'Y2') ? 'Y2' : 'V2';
     s.filterGym = s.filterGym || s.gyms[0].id;
     s.filterDay = s.filterDay || s.days[0].id;
     // Split rotation lives in state so the user can edit it via the pill modal.
@@ -1773,7 +1778,13 @@ img, video, canvas, svg { max-width: 100%; }
     if (!ex) { ex = f[0]; state.currentEx = ex.id; saveState(); }
     return ex;
   }
-  function getLogs() { return (state.logs[state.currentEx] || []).slice(); }
+  // V2 and Y2 are separate programs on the same exercise list. Each keeps
+  // its own logs (weights, reps, progression). V2 uses the original keys so
+  // existing history is kept; Y2 logs live under a 'Y2:' prefix.
+  const PROGRAMS = ['V2', 'Y2'];
+  function prog() { return PROGRAMS.includes(state.program) ? state.program : 'V2'; }
+  function lk(exId) { return prog() === 'V2' ? exId : 'Y2:' + exId; }
+  function getLogs() { return (state.logs[lk(state.currentEx)] || []).slice(); }
 
   // Prescription engine — "what should I do next session?"
   // Upgrade trigger: hits CONFIG.upgradeAtReps (default 8) OR the
@@ -1808,6 +1819,12 @@ img, video, canvas, svg { max-width: 100%; }
   // RENDER
   // ============================================================
   function renderFilters() {
+    $('progSeg').innerHTML = PROGRAMS.map(p =>
+      '<button class="po-seg-btn ' + (p === prog() ? 'active' : '') + '" data-prog="' + p + '">' + p + '</button>'
+    ).join('');
+    $('progSeg').querySelectorAll('.po-seg-btn').forEach(b => {
+      b.addEventListener('click', () => { state.program = b.dataset.prog; state.currentEx = null; saveState(); renderAll(); });
+    });
     $('gymSeg').innerHTML = state.gyms.map(g =>
       '<button class="po-seg-btn ' + (g.id === state.filterGym ? 'active' : '') + '" data-gym="' + g.id + '">' + escape(g.name) + '</button>'
     ).join('');
@@ -1981,12 +1998,13 @@ img, video, canvas, svg { max-width: 100%; }
       b.addEventListener('click', () => {
         if (!confirm('Delete this log?')) return;
         const realIdx = parseInt(b.dataset.idx, 10);
-        const arr = state.logs[state.currentEx] || [];
+        const key = lk(state.currentEx);
+        const arr = state.logs[key] || [];
         // realIdx is index in REVERSED list; map back to original
         const origIdx = arr.length - 1 - realIdx;
         arr.splice(origIdx, 1);
-        if (!arr.length) delete state.logs[state.currentEx];
-        else state.logs[state.currentEx] = arr;
+        if (!arr.length) delete state.logs[key];
+        else state.logs[key] = arr;
         saveState(); renderAll();
       });
     });
@@ -2101,7 +2119,7 @@ img, video, canvas, svg { max-width: 100%; }
   function logsByDay() {
     const byDay = {};
     state.exercises.forEach(ex => {
-      (state.logs[ex.id] || []).forEach(l => {
+      (state.logs[lk(ex.id)] || []).forEach(l => {
         const dk = l.date.slice(0, 10);
         if (!byDay[dk]) byDay[dk] = [];
         byDay[dk].push({ ex, log: l });
@@ -2280,9 +2298,9 @@ img, video, canvas, svg { max-width: 100%; }
     if (reps <= 0) { alert('Pick a rep count.'); return; }
     const w = ex.bw ? 0 : (parseFloat($('weightInput').value) || 0);
     if (!ex.bw && w <= 0) { alert('Enter a weight.'); return; }
-    const arr = state.logs[ex.id] || [];
+    const arr = state.logs[lk(ex.id)] || [];
     arr.push({ weight: w, reps: reps, date: new Date().toISOString() });
-    state.logs[ex.id] = arr;
+    state.logs[lk(ex.id)] = arr;
     saveState(); renderAll();
     // Strength changed → composition estimate may shift
     if (typeof wtRender === 'function') wtRender();
@@ -2394,6 +2412,7 @@ img, video, canvas, svg { max-width: 100%; }
     if (!confirm('Delete this exercise and all its logs?')) return;
     state.exercises = state.exercises.filter(e => e.id !== editingExId);
     delete state.logs[editingExId];
+    delete state.logs['Y2:' + editingExId];
     if (state.currentEx === editingExId) state.currentEx = null;
     editingExId = null;
     saveState();
@@ -2819,7 +2838,7 @@ img, video, canvas, svg { max-width: 100%; }
     let workoutDays = new Set();
     let totalVolumeInWindow = 0;
     state.exercises.forEach(ex => {
-      const logs = (state.logs[ex.id] || []).slice();
+      const logs = (state.logs[lk(ex.id)] || []).slice();
       if (logs.length < 2 || ex.bw) {
         // Still count volume / sessions even for bodyweight + sparse exercises
         logs.forEach(l => {
