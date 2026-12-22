@@ -1,0 +1,23 @@
+/* Design tokens. Deep charcoal, subtle slate surfaces, restrained teal accent. */
+:root {
+  --bg: #0B0C0E;
+  --surface: #14161A;
+  --surface-2: #1A1D22;
+  --border: rgba(255, 255, 255, 0.07);
+  --border-strong: rgba(255, 255, 255, 0.12);
+  --text: #F2F3F5;
+  --text-2: #A7ADB7;
+  --text-3: #6B7280;
+  --accent: #5FB9AD;           /* muted teal */
+  --accent-soft: rgba(95, 185, 173, 0.14);
+  --ok: #6BE3A4;
+  --warn: #E9B949;
+  --danger: #E56B6F;
+  --radius-lg: 16px;
+  --radius-md: 12px;
+  --radius-sm: 8px;
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 24px;
+  --font: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --tabbar-h: 64px;
+}
