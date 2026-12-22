@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Repertoire — V2 / Y2</title>
+<style>
+  :root {
+    --text-primary: #FAFAFA;
+    --text-secondary: #B8B6B0;
+    --text-tertiary: #76746E;
+    --success: #6BE3A4;
+    --warning: #F2C063;
+    --danger: #FF6B6B;
+    --accent: #E07658;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #050506; color: var(--text-primary);
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  body::before, body::after { content: ""; position: fixed; inset: 0; pointer-events: none; z-index: -1; }
+  body::before { background:
+    radial-gradient(40% 40% at 82% 14%, rgba(224,118,88,0.16), transparent 70%),
+    radial-gradient(40% 40% at 18% 90%, rgba(180,180,200,0.06), transparent 70%); }
+  body::after { background-image: radial-gradient(rgba(255,255,255,0.014) 1px, transparent 1px);
+    background-size: 3px 3px; }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 32px 18px 60px; }
+  h1 { font-size: 28px; font-weight: 700; letter-spacing: -0.025em; margin: 0 0 18px;
+    background: linear-gradient(180deg, #FFFFFF 0%, #C7C4BC 120%);
+    -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  .card { background: rgba(255,255,255,0.04); border-radius: 16px; padding: 20px;
+    backdrop-filter: blur(24px) saturate(1.2); box-shadow: 0 12px 40px rgba(0,0,0,0.45); margin-bottom: 18px; }
+
+  .tabs { display: flex; gap: 8px; margin-bottom: 18px; }
+  .tab { flex: 1; padding: 12px; border: 0; border-radius: 12px; background: rgba(255,255,255,0.04);
+    color: var(--text-secondary); font: inherit; font-weight: 600; font-size: 15px; cursor: pointer; }
+  .tab.active { background: rgba(224,118,88,0.18); color: var(--text-primary); }
+
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 18px; }
+  .stat { background: rgba(255,255,255,0.04); border-radius: 12px; padding: 14px; text-align: center; }
+  .stat-num { font-size: 24px; font-weight: 700; }
+  .stat-label { font-size: 12px; color: var(--text-tertiary); text-transform: uppercase; letter-spacing: 0.08em; margin-top: 4px; }
+  .bar { height: 6px; border-radius: 3px; background: rgba(255,255,255,0.08); overflow: hidden; margin-bottom: 18px; }
+  .bar > div { height: 100%; background: var(--success); width: 0; transition: width .3s; }
+
+  form.add { display: grid; grid-template-columns: 1fr 140px auto; gap: 8px; margin-bottom: 16px; }
+  input, select { background: rgba(0,0,0,0.35); border: 1px solid rgba(255,255,255,0.08); color: var(--text-primary);
+    border-radius: 10px; padding: 10px 12px; font: inherit; font-size: 15px; min-width: 0; }
+  button.primary { background: var(--accent); color: #fff; border: 0; border-radius: 10px; padding: 10px 16px;
+    font: inherit; font-weight: 600; cursor: pointer; }
+
+  .group { margin-top: 14px; }
+  .group h3 { font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-tertiary); margin: 0 0 8px; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px;
+    background: rgba(255,255,255,0.03); margin-bottom: 6px; }
+  li.done .name { text-decoration: line-through; color: var(--text-tertiary); }
+  .check { width: 22px; height: 22px; border-radius: 7px; border: 1.5px solid rgba(255,255,255,0.25);
+    background: transparent; cursor: pointer; flex: none; display: grid; place-items: center; color: #050506; font-weight: 900; font-size: 14px; }
+  li.done .check { background: var(--success); border-color: var(--success); }
+  .name { flex: 1; font-size: 15px; word-break: break-word; }
+  .tag { font-size: 11px; color: var(--text-secondary); background: rgba(255,255,255,0.06); padding: 3px 8px; border-radius: 999px; }
+  .del { background: none; border: 0; color: var(--text-tertiary); cursor: pointer; font-size: 18px; padding: 0 4px; }
+  .del:hover { color: var(--danger); }
+  .empty { color: var(--text-tertiary); font-size: 14px; padding: 12px 0; }
+
+  @media (max-width: 480px) {
+    h1 { font-size: 22px; }
+    form.add { grid-template-columns: 1fr; }
+    .stats { grid-template-columns: repeat(3, 1fr); }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Repertoire</h1>
+
+  <div class="tabs" role="tablist">
+    <button class="tab active" data-set="V2" role="tab">V2</button>
+    <button class="tab" data-set="Y2" role="tab">Y2</button>
+  </div>
+
+  <div class="card">
+    <div class="stats">
+      <div class="stat"><div class="stat-num mono" id="sTotal">0</div><div class="stat-label">Total</div></div>
+      <div class="stat"><div class="stat-num mono" id="sDone">0</div><div class="stat-label">Mastered</div></div>
+      <div class="stat"><div class="stat-num mono" id="sPct">0%</div><div class="stat-label">Complete</div></div>
+    </div>
+    <div class="bar"><div id="bar"></div></div>
+
+    <form class="add" id="addForm">
+      <input id="newName" placeholder="Add an item (e.g. Crossover into pull-up)" required maxlength="120">
+      <select id="newGroup">
+        <option>Ball handling</option>
+        <option>Shooting</option>
+        <option>Finishing</option>
+        <option>Defense</option>
+        <option>Other</option>
+      </select>
+      <button class="primary" type="submit">Add</button>
+    </form>
+
+    <div id="list"></div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var KEY = 'repertoire.v1';
+  var GROUPS = ['Ball handling', 'Shooting', 'Finishing', 'Defense', 'Other'];
+  var state = load();
+  var current = 'V2';
+
+  function load() {
+    try {
+      var s = JSON.parse(localStorage.getItem(KEY));
+      if (s && s.V2 && s.Y2) return s;
+    } catch (e) {}
+    return { V2: [], Y2: [] };
+  }
+  function save() { localStorage.setItem(KEY, JSON.stringify(state)); }
+  function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+  function esc(t) {
+    return String(t).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function render() {
+    var items = state[current];
+    var done = items.filter(function (i) { return i.done; }).length;
+    var total = items.length;
+    var pct = total ? Math.round(done / total * 100) : 0;
+    document.getElementById('sTotal').textContent = total;
+    document.getElementById('sDone').textContent = done;
+    document.getElementById('sPct').textContent = pct + '%';
+    document.getElementById('bar').style.width = pct + '%';
+
+    var html = '';
+    GROUPS.forEach(function (g) {
+      var list = items.filter(function (i) { return i.group === g; });
+      if (!list.length) return;
+      html += '<div class="group"><h3>' + g + '</h3><ul>';
+      list.forEach(function (i) {
+        html += '<li class="' + (i.done ? 'done' : '') + '">' +
+          '<button class="check" data-act="toggle" data-id="' + i.id + '" aria-label="Toggle">' + (i.done ? '✓' : '') + '</button>' +
+          '<span class="name">' + esc(i.name) + '</span>' +
+          '<span class="tag">' + esc(i.group) + '</span>' +
+          '<button class="del" data-act="del" data-id="' + i.id + '" aria-label="Delete">×</button>' +
+          '</li>';
+      });
+      html += '</ul></div>';
+    });
+    document.getElementById('list').innerHTML = html || '<div class="empty">Nothing in ' + current + ' yet. Add your first item above.</div>';
+  }
+
+  document.querySelectorAll('.tab').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      current = btn.getAttribute('data-set');
+      document.querySelectorAll('.tab').forEach(function (b) { b.classList.toggle('active', b === btn); });
+      render();
+    });
+  });
+
+  document.getElementById('addForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var name = document.getElementById('newName').value.trim();
+    if (!name) return;
+    state[current].push({ id: uid(), name: name, group: document.getElementById('newGroup').value, done: false });
+    save();
+    e.target.reset();
+    render();
+  });
+
+  document.getElementById('list').addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-act]');
+    if (!b) return;
+    var id = b.getAttribute('data-id');
+    var items = state[current];
+    if (b.getAttribute('data-act') === 'toggle') {
+      items.forEach(function (i) { if (i.id === id) i.done = !i.done; });
+    } else {
+      state[current] = items.filter(function (i) { return i.id !== id; });
+    }
+    save();
+    render();
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
