@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Offensive Coordinator</title>
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="css/app.css" />
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three.module.min.js" } }
+  </script>
+  <script type="module" src="js/main.js"></script>
+</head>
+<body>
+  <a class="skip" href="#view">Skip to content</a>
+  <div class="app">
+    <aside class="sidebar" aria-label="Departments">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <div>
+          <div class="brand-name">Offensive Coordinator</div>
+          <div class="brand-sub">Basketball offense intelligence</div>
+        </div>
+      </div>
+      <nav id="nav" aria-label="Main"></nav>
+      <div class="sidebar-foot muted small">Data is saved in this browser only.</div>
+    </aside>
+    <div class="main">
+      <header class="topbar">
+        <div id="crumb" class="crumb"></div>
+        <div id="tools" class="tools"></div>
+      </header>
+      <main id="view" class="view" tabindex="-1"></main>
+    </div>
+  </div>
+</body>
+</html>
