@@ -136,8 +136,9 @@
     return `<div class="item">
       <div class="row" style="justify-content:space-between;align-items:flex-start">
         <div><div class="t">${esc(p.title)}</div><div class="meta">${esc(p.className)} · ${esc(dueText(p))}${p.estimatedMinutes ? ` · ~${p.estimatedMinutes} min` : ''}</div></div>
-        <div class="row" style="gap:6px"><span class="chip lvl-${p.level}">${esc(p.level)} · ${p.score}</span></div>
+        <div class="score"><div><div class="n lvl-${p.level}">${p.score}</div><div class="faint small">${esc(p.level)} priority</div></div></div>
       </div>
+      <div class="scorebar ${esc(p.level)}"><i style="width:${p.score}%"></i></div>
       <ul class="reasons">${p.reasons.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>
     </div>`;
   }
