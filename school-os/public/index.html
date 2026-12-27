@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0b1220">
+<title>School OS</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="shell">
+  <aside class="side" aria-label="Departments">
+    <div class="brand">School<span>OS</span></div>
+    <nav>
+      <a data-nav="command" href="#/command">Command Center</a>
+      <a data-nav="assignments" href="#/assignments">Assignments</a>
+      <a data-nav="grades" href="#/grades">Grades</a>
+      <a data-nav="planner" href="#/planner">Planner</a>
+      <a data-nav="study" href="#/study">Study</a>
+      <a data-nav="files" href="#/files">Files</a>
+      <a data-nav="analytics" href="#/analytics">Analytics</a>
+      <a data-nav="assistant" href="#/assistant">Assistant</a>
+      <div class="navsep">System</div>
+      <a data-nav="classes" href="#/classes">Classes</a>
+      <a data-nav="hub" href="#/hub">Hub &amp; status</a>
+    </nav>
+  </aside>
+  <main id="view" class="view"><div class="card muted">Loading…</div></main>
+</div>
+<nav class="tabbar" aria-label="Quick access">
+  <a data-nav="command" href="#/command">Today</a>
+  <a data-nav="assignments" href="#/assignments">Tasks</a>
+  <a data-nav="grades" href="#/grades">Grades</a>
+  <a data-nav="planner" href="#/planner">Plan</a>
+  <a data-nav="files" href="#/files">Files</a>
+</nav>
+<dialog id="modal" class="modal"></dialog>
+<div id="toast" class="toast" role="status" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

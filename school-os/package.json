@@ -1,0 +1,15 @@
+{
+  "name": "school-os",
+  "version": "1.0.0",
+  "private": true,
+  "description": "School OS: self-contained academic operating system with Hub sync",
+  "type": "commonjs",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
