@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AQUA RUSH</title>
-<meta name="claude:search" content="AQUA RUSH is a playable 3D jet ski racing prototype that runs in the browser. Drive a racing jet ski through Paradise Bay with turquoise rolling waves, islands and palm trees, hit a buoy course, jump waves and tune the settings. Also known as a watercraft racing game.">
+<meta name="claude:search" content="AQUA RUSH is a 3D jet ski racing game that runs in the browser. Race seven AI opponents on Paradise Bay courses with laps, checkpoints, waves, jumps, a live leaderboard, minimap and race results. Also known as a watercraft racing game.">
 <style>
-  :root { --navy:#0a1d2e; --deep:#06405f; --turq:#1fc3bb; --white:#eef8fb; --orange:#ff6b1a; }
+  :root { --navy:#0a1d2e; --deep:#06405f; --turq:#1fc3bb; --white:#eef8fb; --orange:#ff6b1a; --red:#ff4d5e; }
   * { box-sizing: border-box; }
   html, body { margin:0; height:100%; overflow:hidden; background:#03131c; color:var(--white);
     font-family: "Segoe UI", system-ui, -apple-system, Helvetica, Arial, sans-serif; user-select:none; }
@@ -22,15 +22,18 @@
   .stripe { width:220px; height:6px; margin:22px 0 30px; background: linear-gradient(90deg, var(--orange) 0 40%, var(--white) 40% 70%, var(--turq) 70%); transform: skewX(-20deg); }
   .menu-panel { position:absolute; left:8vw; top:50%; transform:translateY(-50%); width:min(440px, 84vw); }
   .menu-buttons { display:flex; flex-direction:column; gap:12px; }
-  .btn { font:inherit; font-size:15px; font-weight:700; letter-spacing:.18em; padding:15px 22px; color:var(--white);
-    background: rgba(10,29,46,.55); border:1px solid rgba(238,248,251,.35); cursor:pointer; text-align:left; min-width:220px; }
+  .btn { font:inherit; font-size:15px; font-weight:700; letter-spacing:.18em; padding:14px 22px; color:var(--white);
+    background: rgba(10,29,46,.55); border:1px solid rgba(238,248,251,.35); cursor:pointer; text-align:left; min-width:200px; }
   .btn:hover, .btn:focus-visible { outline:none; border-color:var(--turq); background: rgba(31,195,187,.22); }
   .btn.primary { background: var(--turq); color:#03131c; border-color: var(--turq); }
   .btn.primary:hover, .btn.primary:focus-visible { background:#5ff2e8; }
+  .btn[disabled] { opacity:.4; cursor:default; }
+  .btn.sel { background: var(--turq); color:#03131c; border-color: var(--turq); }
   .menu-foot { margin-top:34px; font-size:12px; letter-spacing:.14em; opacity:.7; }
-  .card { background: rgba(6,26,40,.9); border:1px solid rgba(31,195,187,.4); padding:30px 34px; width:min(440px, 88vw);
+  .card { background: rgba(6,26,40,.92); border:1px solid rgba(31,195,187,.4); padding:30px 34px; width:min(440px, 88vw);
     box-shadow: 0 20px 60px rgba(0,0,0,.45); }
   .card.wide { width:min(560px, 92vw); }
+  .card.xwide { width:min(880px, 94vw); }
   .card h2 { margin:0 0 18px; font-size:30px; font-style:italic; letter-spacing:.04em; }
   .card .btn { width:100%; margin-top:10px; text-align:center; }
   .row { display:flex; align-items:center; justify-content:space-between; gap:18px; padding:12px 0; border-bottom:1px solid rgba(238,248,251,.12); }
@@ -45,6 +48,21 @@
   @keyframes slide { 0%{transform:translateX(-100%)} 100%{transform:translateX(260%)} }
   .fade { position:fixed; inset:0; background:#02101a; opacity:0; pointer-events:none; transition: opacity .25s ease; }
   .fade.on { opacity:1; }
+
+  /* Course select */
+  .courses { display:grid; grid-template-columns: 1fr 1fr; gap:16px; margin:8px 0 18px; }
+  .course-card { border:1px solid rgba(238,248,251,.25); padding:18px; cursor:pointer; background: rgba(10,29,46,.6); }
+  .course-card:hover { border-color: var(--turq); }
+  .course-card.sel { border-color: var(--turq); box-shadow: inset 0 0 0 1px var(--turq); background: rgba(31,195,187,.14); }
+  .course-card h3 { margin:6px 0 4px; font-size:19px; letter-spacing:.06em; }
+  .course-card p { margin:0; font-size:13px; opacity:.8; line-height:1.45; }
+  .stars { color: var(--orange); letter-spacing:.12em; font-size:13px; }
+  .diffs { display:flex; gap:10px; margin:6px 0 4px; }
+  .diffs .btn { flex:1; min-width:0; text-align:center; padding:12px 6px; }
+  .sel-actions { display:flex; gap:12px; margin-top:12px; }
+  .sel-actions .btn { flex:1; text-align:center; min-width:0; }
+
+  /* HUD */
   .hud { position:fixed; inset:0; pointer-events:none; text-shadow: 0 1px 6px rgba(0,0,0,.5); }
   .hud-tl { position:absolute; left:24px; top:20px; }
   .speed { display:flex; align-items:baseline; gap:8px; }
@@ -53,17 +71,52 @@
   .status { display:inline-block; margin-top:8px; padding:5px 10px; font-size:12px; letter-spacing:.18em; font-weight:700;
     background: rgba(3,19,28,.55); border-left:3px solid var(--turq); }
   .status.warn { border-color: var(--orange); color: #ffd3b8; }
+  .hud-tc { position:absolute; left:50%; top:18px; transform:translateX(-50%); text-align:center; min-width:280px; }
+  .race-timer { font-size:34px; font-weight:800; font-variant-numeric: tabular-nums; letter-spacing:.04em; }
+  .lap-line { font-size:13px; letter-spacing:.2em; font-weight:700; margin-top:2px; }
+  .gates { display:flex; gap:4px; justify-content:center; margin-top:8px; }
+  .gates i { width:22px; height:5px; background: rgba(238,248,251,.25); }
+  .gates i.on { background: var(--turq); }
+  .gates i.cur { background: var(--white); }
   .hud-tr { position:absolute; right:24px; top:20px; text-align:right; }
+  .pos-big { font-size:64px; font-weight:900; font-style:italic; line-height:.95; font-variant-numeric: tabular-nums; }
+  .pos-big small { font-size:18px; font-style:normal; letter-spacing:.1em; opacity:.8; }
   .lbl { font-size:11px; letter-spacing:.2em; opacity:.75; }
-  .val { font-size:24px; font-weight:800; margin-bottom:10px; font-variant-numeric: tabular-nums; }
-  .val2 { font-size:15px; font-weight:600; font-variant-numeric: tabular-nums; }
-  .flash { margin-top:12px; font-size:14px; letter-spacing:.14em; color:var(--turq); min-height:18px; font-weight:700; }
-  .hud-bottom { position:absolute; left:0; right:0; bottom:18px; display:flex; flex-direction:column; align-items:center; gap:10px; }
+  .val2 { font-size:14px; font-weight:600; font-variant-numeric: tabular-nums; margin-top:4px; }
+  .flash { margin-top:10px; font-size:14px; letter-spacing:.14em; color:var(--turq); min-height:18px; font-weight:700; }
+  .hud-warn { position:absolute; left:50%; top:150px; transform:translateX(-50%); font-size:22px; font-weight:800; letter-spacing:.16em;
+    padding:8px 18px; background: rgba(3,19,28,.7); border-left:4px solid var(--turq); white-space:nowrap; opacity:0; transition: opacity .2s; }
+  .hud-warn.on { opacity:1; }
+  .hud-warn.bad { border-color: var(--red); color:#ffd0d5; }
+  .hud-warn.good { border-color: var(--turq); }
+  .countdown { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; font-size:180px; font-weight:900; font-style:italic;
+    color:var(--white); text-shadow: 0 6px 40px rgba(0,0,0,.5); pointer-events:none; }
+  .countdown.go { color: var(--turq); }
+  .hud-ahead { position:absolute; right:24px; top:250px; text-align:right; font-size:13px; letter-spacing:.08em; line-height:1.7; }
+  .hud-ahead b { color: var(--turq); font-weight:700; }
+  .minimap { position:absolute; right:20px; bottom:18px; width:210px; height:210px; background: rgba(3,19,28,.55); border:1px solid rgba(238,248,251,.2); }
+  .hud-bottom { position:absolute; left:0; right:260px; bottom:18px; display:flex; flex-direction:column; align-items:center; gap:10px; }
   .throttle { width:260px; height:8px; background: rgba(3,19,28,.6); position:relative; border:1px solid rgba(238,248,251,.25); }
   .throttle::after { content:""; position:absolute; left:50%; top:-3px; bottom:-3px; width:1px; background:rgba(238,248,251,.6); }
   .thr-fill { position:absolute; top:0; bottom:0; background:var(--turq); left:50%; width:0; }
   .keys { font-size:11px; letter-spacing:.16em; opacity:.85; background: rgba(3,19,28,.5); padding:6px 12px; }
-  .score-line { font-size:44px; font-weight:800; font-variant-numeric: tabular-nums; margin:6px 0 14px; color:var(--turq); }
+
+  /* Results */
+  .res-head { display:flex; justify-content:space-between; align-items:flex-end; gap:20px; margin-bottom:12px; }
+  .res-pos { font-size:64px; font-weight:900; font-style:italic; color:var(--turq); line-height:1; }
+  .res-time { font-size:34px; font-weight:800; font-variant-numeric: tabular-nums; }
+  table { width:100%; border-collapse:collapse; font-size:13px; font-variant-numeric: tabular-nums; }
+  th, td { padding:7px 8px; text-align:left; border-bottom:1px solid rgba(238,248,251,.12); }
+  th { font-size:11px; letter-spacing:.14em; opacity:.7; font-weight:600; }
+  td.r, th.r { text-align:right; }
+  tr.you td { color: var(--turq); font-weight:700; }
+  .stats { display:grid; grid-template-columns: repeat(4, 1fr); gap:10px; margin:14px 0 6px; }
+  .stat { background: rgba(10,29,46,.6); padding:10px; border-left:2px solid var(--turq); }
+  .stat b { display:block; font-size:20px; font-variant-numeric: tabular-nums; }
+  .stat span { font-size:11px; letter-spacing:.14em; opacity:.75; }
+  .laps { font-size:13px; opacity:.9; margin-top:4px; }
+  .res-actions { display:flex; gap:12px; margin-top:16px; }
+  .res-actions .btn { flex:1; text-align:center; min-width:0; }
 </style>
 </head>
 <body>
@@ -75,7 +128,7 @@
 
 <div id="menu" class="screen shade">
   <div class="menu-panel">
-    <div class="kicker">3D WATERCRAFT RACING · PROTOTYPE 0.1</div>
+    <div class="kicker">3D WATERCRAFT RACING · PHASE 2</div>
     <h1 class="logo">AQUA<span>RUSH</span></h1>
     <div class="stripe"></div>
     <nav class="menu-buttons">
@@ -83,7 +136,24 @@
       <button id="btn-settings" class="btn">SETTINGS</button>
       <button id="btn-exit" class="btn">EXIT / RETURN</button>
     </nav>
-    <div class="menu-foot">LOCATION: PARADISE BAY · WASD / ARROWS TO RIDE</div>
+    <div class="menu-foot">PARADISE BAY · WASD / ARROWS TO RIDE</div>
+  </div>
+</div>
+
+<div id="select" class="screen dim hidden">
+  <div class="card xwide">
+    <div class="kicker">RACE SELECTION</div><h2>CHOOSE YOUR COURSE</h2>
+    <div class="courses" id="course-list"></div>
+    <div class="kicker">DIFFICULTY</div>
+    <div class="diffs" id="diff-list">
+      <button class="btn" data-diff="easy">EASY</button>
+      <button class="btn" data-diff="medium">MEDIUM</button>
+      <button class="btn" data-diff="hard">HARD</button>
+    </div>
+    <div class="sel-actions">
+      <button id="btn-select-back" class="btn">BACK</button>
+      <button id="btn-select-go" class="btn primary">START RACE</button>
+    </div>
   </div>
 </div>
 
@@ -106,33 +176,55 @@
 </div>
 
 <div id="pause" class="screen dim hidden">
-  <div class="card"><div class="kicker">GAME PAUSED</div><h2>PAUSED</h2>
+  <div class="card"><div class="kicker">RACE PAUSED</div><h2>PAUSED</h2>
     <button id="btn-resume" class="btn primary">RESUME</button>
-    <button id="btn-restart" class="btn">RESTART</button>
+    <button id="btn-restart" class="btn">RESTART RACE</button>
     <button id="btn-settings-p" class="btn">SETTINGS</button>
+    <button id="btn-select-p" class="btn">SELECT COURSE</button>
     <button id="btn-menu" class="btn">RETURN TO MAIN MENU</button>
   </div>
 </div>
 
-<div id="finish" class="screen dim hidden">
-  <div class="card"><div class="kicker">COURSE COMPLETE</div><h2>PARADISE BAY TIME</h2>
-    <div class="score-line" id="final-time">00:00.0</div>
-    <button id="btn-restart-f" class="btn primary">RACE AGAIN</button>
-    <button id="btn-menu-f" class="btn">MAIN MENU</button>
+<div id="results" class="screen dim hidden">
+  <div class="card xwide">
+    <div class="res-head">
+      <div><div class="kicker" id="res-course">RACE RESULTS</div><div class="res-pos" id="res-pos">1ST</div></div>
+      <div style="text-align:right"><div class="lbl">COMPLETION TIME</div><div class="res-time" id="res-time">00:00.0</div>
+        <div class="laps" id="res-best"></div></div>
+    </div>
+    <table>
+      <thead><tr><th>POS</th><th>RACER</th><th class="r">TIME / GAP</th><th class="r">BEST LAP</th><th class="r">PENALTY</th><th class="r">COLLISIONS</th><th class="r">OFF-COURSE</th></tr></thead>
+      <tbody id="res-table"></tbody>
+    </table>
+    <div class="stats" id="res-stats"></div>
+    <div class="laps" id="res-laps"></div>
+    <div class="res-actions">
+      <button id="btn-race-again" class="btn primary">RACE AGAIN</button>
+      <button id="btn-res-select" class="btn">SELECT COURSE</button>
+      <button id="btn-res-menu" class="btn">MAIN MENU</button>
+    </div>
   </div>
 </div>
+
+<div id="countdown" class="countdown hidden"></div>
 
 <div id="hud" class="hud hidden">
   <div class="hud-tl">
     <div class="speed"><span id="spd">0</span><small>MPH</small></div>
     <div id="status" class="status">STABLE · ON WATER</div>
   </div>
+  <div class="hud-tc">
+    <div class="race-timer" id="race-timer">00:00.0</div>
+    <div class="lap-line" id="lap-line">LAP 1 / 3</div>
+    <div class="gates" id="gate-bar"></div>
+  </div>
   <div class="hud-tr">
-    <div class="lbl">POSITION</div><div class="val" id="pos">1 / 1</div>
-    <div class="lbl">COURSE</div><div class="val2" id="cp">CHECKPOINT 0 / 5</div>
-    <div class="val2" id="lap">TIME 00:00.0</div>
+    <div class="pos-big" id="pos-big">1<small>ST</small> <span style="font-size:20px;font-style:normal;opacity:.8">/ 8</span></div>
     <div class="flash" id="flash"></div>
   </div>
+  <div class="hud-ahead" id="ahead"></div>
+  <div class="hud-warn" id="warn"></div>
+  <canvas class="minimap" id="minimap" width="420" height="420"></canvas>
   <div class="hud-bottom">
     <div class="throttle"><div class="thr-fill" id="thr"></div></div>
     <div class="keys">W / ↑ THROTTLE · S / ↓ BRAKE &amp; REVERSE · A / D STEER · R RESET · C CAMERA · ESC PAUSE</div>
@@ -145,38 +237,68 @@
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
 
 /* ==================================================================
-   CONFIG — all tunable values live here (units: metres, seconds)
+   CONFIG — tunables (units: metres, seconds)
    ================================================================== */
 const VEH = {
-  maxSpeed: 29,          // m/s top speed (~65 mph)
-  accelForce: 14,        // m/s^2 peak throttle acceleration
-  accelCurve: 1.2,       // higher = more punch off the line, flatter top end
-  brakeDecel: 18,        // m/s^2 braking
-  reverseMaxSpeed: 8,
-  reverseForce: 5,
-  dragQuad: 0.002,       // water resistance ~ v^2
-  rollingDrag: 0.35,     // constant resistance (m/s^2)
-  steerRateMax: 1.9,     // rad/s maximum yaw rate at low speed
-  steerSpeedScale: 35,   // m/s at which steering authority is roughly halved
-  steerLerp: 5,          // steering input response (1/s)
-  grip: 2.6,             // lateral grip on water (1/s), lower = more drift
-  airGrip: 0.3,
-  airControl: 0.5,       // steering authority while airborne
-  buoyK: 65,             // buoyancy spring stiffness per sample point
-  buoyDamp: 11,          // vertical damping per sample point
-  pitchStab: 3,          // extra hull leveling (pitch)
-  rollStab: 5,           // extra hull leveling (roll)
-  maxBank: 0.45,         // rad, lean into turns
-  bankGain: 0.012,
-  landingImpact: 3,      // m/s — hard landing threshold
-  awkwardPitch: 0.25,    // rad (~14°)
-  awkwardRoll: 0.38,     // rad (~22°)
+  maxSpeed: 29, accelForce: 14, accelCurve: 1.2, brakeDecel: 18,
+  reverseMaxSpeed: 8, reverseForce: 5, dragQuad: 0.002, rollingDrag: 0.35,
+  steerRateMax: 1.9, steerSpeedScale: 35, steerLerp: 5,
+  grip: 2.6, airGrip: 0.3, airControl: 0.5,
+  buoyK: 65, buoyDamp: 11, pitchStab: 3, rollStab: 5,
+  maxBank: 0.45, bankGain: 0.012,
+  landingImpact: 3, awkwardPitch: 0.25, awkwardRoll: 0.38,
 };
-const COURSE = [
-  { x: 0, z: -160 }, { x: 110, z: -290 }, { x: -90, z: -420 },
-  { x: 60, z: -560 }, { x: -60, z: -690 }, { x: 0, z: -790 }   // last = finish
-];
 const CP_RADIUS = 17;
+const COLLIDE_DIST = 3.2;
+const PENALTY = { offCourse: 3, stuckRecover: 2, missedGate: 2, falseStart: 2 };
+const COUNTDOWN_START = 3.0;
+
+// Course data. Gates are checkpoints; start is the grid reference.
+// loop courses: gate 0 is the start/finish line and laps repeat the gate list.
+// linear courses: one run through the gates, finish at the last gate.
+function loopPts(cx, cz, rx, rz, n) {
+  const p = [];
+  for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2; p.push({ x: cx + Math.cos(a) * rx, z: cz + Math.sin(a) * rz }); }
+  return p;
+}
+const COURSES = [
+  { id: "circuit", name: "PARADISE BAY CIRCUIT", subtitle: "8-gate island loop · 3 laps · tight harbour corners",
+    loop: true, laps: 3, width: 55, rating: 3, cps: loopPts(0, -250, 190, 150, 8), start: null },
+  { id: "sprint", name: "BUOY SPRINT", subtitle: "Point-to-point · 6 buoys · open water · 1 lap",
+    loop: false, laps: 1, width: 70, rating: 2, start: { x: 0, z: 0 },
+    cps: [{ x: 0, z: -160 }, { x: 110, z: -290 }, { x: -90, z: -420 }, { x: 60, z: -560 }, { x: -60, z: -690 }, { x: 0, z: -790 }] }
+];
+for (const c of COURSES) {
+  c.N = c.cps.length;
+  if (c.loop) c.start = c.cps[0];
+  c.finishK = c.loop ? c.laps * c.N : c.N - 1;
+  const pts = c.loop ? [...c.cps, c.cps[0]] : [c.start, ...c.cps];
+  c.segs = [];
+  for (let i = 0; i < pts.length - 1; i++) c.segs.push([pts[i], pts[i + 1]]);
+}
+const courseById = (id) => COURSES.find((c) => c.id === id);
+const gateOf = (C, k) => C.cps[k % C.N];
+const prevOf = (C, k) => (k === 0 ? (C.loop ? C.cps[C.N - 1] : C.start) : C.cps[(k - 1) % C.N]);
+const isLapGate = (C, k) => (C.loop ? k > 0 && k % C.N === 0 : k === C.N - 1);
+
+const DIFF = {
+  easy:   { speedF: 0.80, lookahead: 1, lapseChance: 0.14, lapseTime: 1.1, laneNoise: 4.5, overtake: 0.22, avoid: 0.5, reactDelay: 0.5 },
+  medium: { speedF: 0.90, lookahead: 1, lapseChance: 0.05, lapseTime: 0.7, laneNoise: 2.5, overtake: 0.5,  avoid: 0.8, reactDelay: 0.25 },
+  hard:   { speedF: 0.985, lookahead: 2, lapseChance: 0.012, lapseTime: 0.4, laneNoise: 1.0, overtake: 0.9, avoid: 0.95, reactDelay: 0.05 }
+};
+// Seven AI racers with distinct lines and temperaments.
+// lineOff: preferred lane (-1 inside .. +1 outside), corner: cornering confidence, overtake: aggression
+const ROSTER = [
+  { name: "MAKO",    color: 0xff6b1a, num: 3,  lineOff: 0.2,  corner: 1.00, overtake: 1.1, style: "Tight-line" },
+  { name: "SOL",     color: 0xffd23f, num: 8,  lineOff: 0.7,  corner: 0.95, overtake: 0.8, style: "Wide-arc" },
+  { name: "RIPTIDE", color: 0xff2e63, num: 11, lineOff: -0.5, corner: 1.05, overtake: 1.3, style: "Attacker" },
+  { name: "NOVA",    color: 0x9b5cff, num: 21, lineOff: 0.0,  corner: 0.90, overtake: 0.6, style: "Consistent" },
+  { name: "VEGA",    color: 0x3dd68c, num: 33, lineOff: -0.8, corner: 0.92, overtake: 0.7, style: "Inside-hugger" },
+  { name: "DRIFT",   color: 0x7fd6ff, num: 42, lineOff: 0.6,  corner: 1.02, overtake: 1.0, style: "Opportunist" },
+  { name: "KOA",     color: 0xff8fab, num: 99, lineOff: 0.1,  corner: 0.97, overtake: 0.9, style: "Balanced" }
+];
+const PLAYER_COLOR = 0x13c9c0;
+
 const ISLANDS = [
   { x: -260, z: -120, R: 70, H: 9 }, { x: 300, z: -200, R: 95, H: 11 }, { x: -300, z: -420, R: 80, H: 8 },
   { x: 260, z: -640, R: 110, H: 12 }, { x: -430, z: -720, R: 120, H: 13 }, { x: -40, z: -1050, R: 150, H: 14 },
@@ -187,12 +309,11 @@ const ISLANDS = [
 const WAVES = [
   { dx: 0.92, dz: 0.39, A: 1.0, L: 70, S: 0.9 },
   { dx: 0.55, dz: 0.83, A: 0.55, L: 34, S: 1.4 },
-  { dx: -0.32, dz: 0.95, A: 0.7, L: 24, S: 2.0 },   // steep swell: launches fast craft
+  { dx: -0.32, dz: 0.95, A: 0.7, L: 24, S: 2.0 },
   { dx: 0.98, dz: -0.2, A: 0.14, L: 9, S: 2.4 }
 ];
 for (const w of WAVES) { w.k = 2 * Math.PI / w.L; w.om = Math.sqrt(9.81 * w.k) * w.S; }
 const G = 9.81;
-// Hull sample points in craft-local space (x: right, z: forward is -z)
 const PTS = [[-0.42, -0.95], [0.42, -0.95], [-0.48, 0.95], [0.48, 0.95]];
 
 const DEFAULTS = { quality: "high", camDist: 1.0, camSens: 1.0, volume: 0.6, steerSens: 1.0 };
@@ -225,6 +346,8 @@ function waveHeight(x, z, t) {
 }
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const wrapAng = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const headingTo = (dx, dz) => Math.atan2(-dx, -dz);   // heading that points along (dx,dz)
 
 /* ==================================================================
    RENDERER / SCENE
@@ -259,7 +382,6 @@ scene.add(sun, sun.target);
 const hemi = new THREE.HemisphereLight(0xd3f4ff, 0x1b6d8c, 1.15);
 scene.add(hemi);
 
-/* Sky dome with gradient + sun glow */
 const skyMat = new THREE.ShaderMaterial({
   side: THREE.BackSide, depthWrite: false, fog: false,
   uniforms: { top: { value: new THREE.Color(0x2b84c9) }, horizon: { value: new THREE.Color(0xd2f5ef) }, sunDir: { value: sunDir } },
@@ -276,7 +398,6 @@ const skyMat = new THREE.ShaderMaterial({
 const sky = new THREE.Mesh(new THREE.SphereGeometry(2600, 32, 16), skyMat);
 scene.add(sky);
 
-/* Clouds: clustered soft spheres, distant and high */
 {
   const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, transparent: true, opacity: 0.92, emissive: 0x9fb8c0, emissiveIntensity: 0.12 });
   const geo = new THREE.SphereGeometry(1, 12, 8);
@@ -297,7 +418,7 @@ scene.add(sky);
 }
 
 /* ==================================================================
-   OCEAN — CPU-displaced grid that follows the craft (snapped to cells)
+   OCEAN — CPU-displaced grid that follows the camera focus (snapped to cells)
    ================================================================== */
 const WATER_SIZE = 1400, WATER_SEG = 180, CELL = WATER_SIZE / WATER_SEG;
 const waterGeo = new THREE.PlaneGeometry(WATER_SIZE, WATER_SIZE, WATER_SEG, WATER_SEG);
@@ -315,9 +436,10 @@ const water = new THREE.Mesh(waterGeo, waterMat);
 water.receiveShadow = true;
 scene.add(water);
 const cDeep = new THREE.Color(0x05374f), cTurq = new THREE.Color(0x1ab8b4), cFoam = new THREE.Color(0xf2feff), cTmp = new THREE.Color();
+let waterFocus = { x: 0, z: 0 };
 
 function updateWater(t) {
-  const ox = Math.round(craft.x / CELL) * CELL, oz = Math.round(craft.z / CELL) * CELL;
+  const ox = Math.round(waterFocus.x / CELL) * CELL, oz = Math.round(waterFocus.z / CELL) * CELL;
   water.position.set(ox, 0, oz);
   for (let i = 0; i < wPos.count; i++) {
     const x = wBaseX[i] + ox, z = wBaseZ[i] + oz;
@@ -325,7 +447,7 @@ function updateWater(t) {
     wPos.setY(i, h);
     const nx = -gradX, nz = -gradZ, inv = 1 / Math.hypot(nx, 1, nz);
     wNrm.setXYZ(i, nx * inv, inv, nz * inv);
-    const slope = inv;                                  // 1 = flat, lower = steeper
+    const slope = inv;
     cTmp.copy(cDeep).lerp(cTurq, clamp((slope - 0.72) / 0.28, 0, 1) * 0.85 + clamp(h * 0.12 + 0.2, 0, 0.25));
     cTmp.lerp(cFoam, clamp((0.8 - slope) / 0.14, 0, 1) * 0.9);
     wCol[i * 3] = cTmp.r; wCol[i * 3 + 1] = cTmp.g; wCol[i * 3 + 2] = cTmp.b;
@@ -336,7 +458,7 @@ function updateWater(t) {
 }
 
 /* ==================================================================
-   ISLANDS, PALMS, ROCKS, COURSE MARKERS
+   ISLANDS, PALMS, ROCKS (static Paradise Bay scenery)
    ================================================================== */
 function islandH(dx, dz, R, H) {
   const d = Math.hypot(dx, dz) / R;
@@ -372,7 +494,6 @@ function makePalm(x, y, z, scale) {
   g.scale.setScalar(scale);
   scene.add(g);
 }
-
 for (const isl of ISLANDS) {
   const size = isl.R * 2;
   const geo = new THREE.PlaneGeometry(size, size, 72, 72);
@@ -393,7 +514,6 @@ for (const isl of ISLANDS) {
   mesh.position.set(isl.x, 0, isl.z);
   mesh.receiveShadow = true; mesh.castShadow = true;
   scene.add(mesh);
-  // palms on high ground
   let placed = 0;
   for (let tries = 0; tries < 200 && placed < 6; tries++) {
     const a = rand() * Math.PI * 2, d = (0.15 + rand() * 0.45) * isl.R;
@@ -401,7 +521,6 @@ for (const isl of ISLANDS) {
     const y = islandH(dx, dz, isl.R, isl.H);
     if (y > 2.2) { makePalm(isl.x + dx, y, isl.z + dz, 0.9 + rand() * 0.35); placed++; }
   }
-  // shoreline rocks
   for (let i = 0; i < 6; i++) {
     const a = rand() * Math.PI * 2, d = isl.R * (0.95 + rand() * 0.12);
     const r = new THREE.Mesh(new THREE.DodecahedronGeometry(2 + rand() * 3, 0), rockMat);
@@ -411,97 +530,154 @@ for (const isl of ISLANDS) {
   }
 }
 
-// Course markers
-const buoyGroups = [];
+/* ==================================================================
+   COURSE VISUALS — built per course (start, gates, buoys, boundary, arrows)
+   ================================================================== */
 const matOrange = new THREE.MeshStandardMaterial({ color: 0xff6b1a, roughness: 0.4 });
 const matWhite = new THREE.MeshStandardMaterial({ color: 0xf4f7fa, roughness: 0.4 });
+const matRed = new THREE.MeshStandardMaterial({ color: 0xff3b4e, roughness: 0.4 });
 const matGreen = new THREE.MeshStandardMaterial({ color: 0x27d17a, roughness: 0.4, emissive: 0x0c5f36, emissiveIntensity: 0.6 });
 const matYellow = new THREE.MeshStandardMaterial({ color: 0xffd23f, roughness: 0.35, emissive: 0x6b5200, emissiveIntensity: 0.6 });
 const matArrow = new THREE.MeshStandardMaterial({ color: 0xffd23f, emissive: 0xffb300, emissiveIntensity: 0.9, transparent: true, opacity: 0.9 });
-function makeBuoy(x, z, mat, ring) {
-  const g = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.75, 1.6, 16), mat);
-  body.position.y = 0.2; body.castShadow = true; g.add(body);
-  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 4.5, 6), matWhite);
-  cap.position.y = 3.0; g.add(cap);
-  const flag = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.8, 1.2), mat);
-  flag.position.set(0, 4.6, 0.6); g.add(flag);
-  if (ring) {
-    const r = new THREE.Mesh(new THREE.TorusGeometry(ring, 0.42, 8, 36), matYellow);
-    r.position.y = 3.2; g.add(r);
-  }
-  g.position.set(x, 0, z);
-  scene.add(g);
-  buoyGroups.push({ g, x, z, phase: rand() * 6 });
-  return g;
-}
-// Start gate (two green posts + banner)
-const startGroup = new THREE.Group();
-for (const sx of [-9, 9]) {
-  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.45, 6, 10), matGreen);
-  post.position.set(sx, 2.2, 0); post.castShadow = true; startGroup.add(post);
-}
-const startBar = new THREE.Mesh(new THREE.BoxGeometry(18.6, 0.6, 0.6), matGreen);
-startBar.position.set(0, 5.2, 0); startGroup.add(startBar);
-scene.add(startGroup);
-buoyGroups.push({ g: startGroup, x: 0, z: 0, phase: 0, startGate: true });
-
-// Checkpoint buoys + hoops, and checkered finish
-for (let i = 0; i < COURSE.length - 1; i++) makeBuoy(COURSE[i].x, COURSE[i].z, matOrange, CP_RADIUS * 0.55);
 const checkerTex = (() => {
   const c = document.createElement("canvas"); c.width = 128; c.height = 64;
   const x = c.getContext("2d");
   for (let i = 0; i < 8; i++) for (let j = 0; j < 4; j++) { x.fillStyle = (i + j) % 2 ? "#ffffff" : "#0a1d2e"; x.fillRect(i * 16, j * 16, 16, 16); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 })();
-const finishGroup = new THREE.Group();
-const finishBanner = new THREE.Mesh(new THREE.PlaneGeometry(18, 5), new THREE.MeshStandardMaterial({ map: checkerTex, side: THREE.DoubleSide }));
-finishBanner.position.set(0, 4.5, 0); finishGroup.add(finishBanner);
-for (const sx of [-9, 9]) {
-  const p = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.45, 7, 10), matWhite);
-  p.position.set(sx, 2.5, 0); finishGroup.add(p);
-}
-finishGroup.position.set(COURSE[COURSE.length - 1].x, 0, COURSE[COURSE.length - 1].z);
-scene.add(finishGroup);
-buoyGroups.push({ g: finishGroup, x: COURSE[COURSE.length - 1].x, z: COURSE[COURSE.length - 1].z, phase: 0, finish: true });
-
-// Direction chevrons along each leg
 const chevGeo = new THREE.ConeGeometry(1.6, 3.2, 3);
 chevGeo.rotateX(-Math.PI / 2);
-const chevrons = [];
-for (let i = 0; i < COURSE.length - 1; i++) {
-  const a = COURSE[i], b = COURSE[i + 1];
-  const h = Math.atan2(-(b.x - a.x), -(b.z - a.z));
-  for (const f of [0.3, 0.6]) {
-    const m = new THREE.Mesh(chevGeo, matArrow);
-    const x = a.x + (b.x - a.x) * f, z = a.z + (b.z - a.z) * f;
-    m.position.set(x, 0, z); m.rotation.y = h;
-    scene.add(m); chevrons.push({ m, x, z, phase: f * 4 });
+const courseGroup = new THREE.Group();
+scene.add(courseGroup);
+let courseProps = [];   // bobbing objects: {g, x, z, phase, kind}
+let chevrons = [];
+
+function makeBuoy(parent, x, z, mat, ring, ringR) {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.75, 1.6, 16), mat);
+  body.position.y = 0.2; body.castShadow = true; g.add(body);
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 4.5, 6), matWhite);
+  cap.position.y = 3.0; g.add(cap);
+  if (ring) {
+    const r = new THREE.Mesh(new THREE.TorusGeometry(ringR, 0.42, 8, 36), matYellow);
+    r.position.y = 3.2; g.add(r);
+  }
+  g.position.set(x, 0, z);
+  parent.add(g);
+  courseProps.push({ g, x, z, phase: rand() * 6, kind: "buoy" });
+  return g;
+}
+
+function buildCourse(C) {
+  while (courseGroup.children.length) courseGroup.remove(courseGroup.children[0]);
+  courseProps = []; chevrons = [];
+  // start line (loop: gate-0 banner; linear: start gate)
+  const sg = new THREE.Group();
+  const sPos = C.loop ? C.cps[0] : C.start;
+  const sdir = C.loop ? unitDir(C.cps[0], C.cps[1]) : unitDir(C.start, C.cps[0]);
+  const sx = -sdir.z, sz = sdir.x;   // perpendicular across track
+  if (C.loop) {
+    // checkered start/finish banner across the track
+    const banner = new THREE.Mesh(new THREE.PlaneGeometry(18, 5), new THREE.MeshStandardMaterial({ map: checkerTex, side: THREE.DoubleSide }));
+    banner.position.set(0, 4.5, 0); banner.rotation.y = Math.atan2(sx, sz) ;
+    sg.add(banner);
+    for (const s of [-9, 9]) {
+      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.45, 7, 10), matWhite);
+      p.position.set(sx * s, 2.5, sz * s); sg.add(p);
+    }
+  } else {
+    for (const s of [-9, 9]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.45, 6, 10), matGreen);
+      post.position.set(sx * s, 2.2, sz * s); post.castShadow = true; sg.add(post);
+    }
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(18.6, 0.6, 0.6), matGreen);
+    bar.position.set(0, 5.2, 0); bar.rotation.y = Math.atan2(sx, sz); sg.add(bar);
+  }
+  sg.position.set(sPos.x, 0, sPos.z);
+  courseGroup.add(sg);
+  courseProps.push({ g: sg, x: sPos.x, z: sPos.z, phase: 0, kind: "gate" });
+
+  // checkpoint buoys (ringed), finish marker for linear courses
+  C.cps.forEach((p, i) => {
+    if (!C.loop && i === C.N - 1) {
+      const fg = new THREE.Group();
+      const banner = new THREE.Mesh(new THREE.PlaneGeometry(18, 5), new THREE.MeshStandardMaterial({ map: checkerTex, side: THREE.DoubleSide }));
+      banner.position.set(0, 4.5, 0); fg.add(banner);
+      for (const s of [-9, 9]) { const q = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.45, 7, 10), matWhite); q.position.set(s, 2.5, 0); fg.add(q); }
+      fg.position.set(p.x, 0, p.z);
+      const dir = unitDir(C.cps[i - 1], p);
+      fg.rotation.y = Math.atan2(-dir.z, dir.x) ;
+      courseGroup.add(fg);
+      courseProps.push({ g: fg, x: p.x, z: p.z, phase: 0, kind: "gate" });
+    } else if (!(C.loop && i === 0)) {
+      makeBuoy(courseGroup, p.x, p.z, matOrange, true, 7);
+    }
+  });
+  // boundary markers along the corridor edges
+  for (const [a, b] of C.segs) {
+    const L = Math.hypot(b.x - a.x, b.z - a.z);
+    const n = Math.max(1, Math.round(L / 70));
+    const d = unitDir(a, b);
+    const nx = -d.z, nz = d.x;
+    for (let i = 0; i < n; i++) {
+      const f = (i + 0.5) / n;
+      const px = a.x + (b.x - a.x) * f, pz = a.z + (b.z - a.z) * f;
+      for (const s of [-1, 1]) makeBuoy(courseGroup, px + nx * C.width * s, pz + nz * C.width * s, i % 2 ? matWhite : matRed, false, 0);
+    }
+  }
+  // direction chevrons along each leg
+  for (const [a, b] of C.segs) {
+    const h = headingTo(b.x - a.x, b.z - a.z);
+    for (const f of [0.3, 0.6]) {
+      const m = new THREE.Mesh(chevGeo, matArrow);
+      const x = a.x + (b.x - a.x) * f, z = a.z + (b.z - a.z) * f;
+      m.position.set(x, 0, z); m.rotation.y = h;
+      courseGroup.add(m); chevrons.push({ m, x, z, phase: f * 4 });
+    }
+  }
+}
+function unitDir(a, b) { const dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz) || 1; return { x: dx / L, z: dz / L }; }
+
+function animateProps(t) {
+  for (const b of courseProps) {
+    const h = waveHeight(b.x, b.z, t);
+    b.g.position.y = h * 0.9;
+    b.g.rotation.z = Math.sin(t * 1.3 + b.phase) * 0.08;
+    b.g.rotation.x = Math.cos(t * 1.1 + b.phase) * 0.06;
+  }
+  for (const c of chevrons) {
+    c.m.position.y = waveHeight(c.x, c.z, t) + 0.3 + Math.sin(t * 2 + c.phase) * 0.12;
+    c.m.material.opacity = 0.55 + 0.35 * Math.sin(t * 3 + c.phase);
   }
 }
 
 /* ==================================================================
-   CRAFT: model + rider
+   JET SKI MODEL — one builder used for the player and all AI racers
    ================================================================== */
-const craftGroup = new THREE.Group();
-scene.add(craftGroup);
-const upper = new THREE.Group();            // rider upper body (leans)
-const pivot = new THREE.Vector3(0, 0.6, 0.25);
-upper.position.copy(pivot);
-craftGroup.add(upper);
-const rel = (x, y, z) => new THREE.Vector3(x, y, z).sub(pivot);
-
 function mat(color, o = {}) { return new THREE.MeshPhysicalMaterial({ color, roughness: 0.3, clearcoat: 0.8, clearcoatRoughness: 0.12, ...o }); }
 const matHull = mat(0xf2f7fb);
-const matTurq = mat(0x13c9c0, { roughness: 0.25 });
 const matNavy = mat(0x0b2545, { roughness: 0.4 });
 const matDark = new THREE.MeshStandardMaterial({ color: 0x14181e, roughness: 0.6 });
 const matChrome = new THREE.MeshStandardMaterial({ color: 0xc4ced6, metalness: 0.7, roughness: 0.28 });
-const matSkin = new THREE.MeshStandardMaterial({ color: 0xe8b894, roughness: 0.7 });
 const matVest = mat(0xff6b1a, { roughness: 0.35 });
 const matHelmet = mat(0xffffff, { roughness: 0.25 });
 const matVisor = new THREE.MeshPhysicalMaterial({ color: 0x0c1a24, roughness: 0.05, metalness: 0.2, clearcoat: 1 });
-
+const matTurqRider = mat(0x12a7a0, { roughness: 0.4 });
+const matRedStripe = mat(0xff2e3d);
+const accentMats = new Map();
+const accentMat = (c) => { if (!accentMats.has(c)) accentMats.set(c, mat(c, { roughness: 0.25 })); return accentMats.get(c); };
+const numTexCache = new Map();
+function numTexture(num, color) {
+  const key = num + "|" + color;
+  if (numTexCache.has(key)) return numTexCache.get(key);
+  const c = document.createElement("canvas"); c.width = 256; c.height = 160;
+  const x = c.getContext("2d");
+  x.fillStyle = "#0b2545"; x.beginPath(); x.roundRect(12, 12, 232, 136, 30); x.fill();
+  x.fillStyle = "#" + color.toString(16).padStart(6, "0"); x.font = "900 118px Arial, Helvetica, sans-serif"; x.textAlign = "center"; x.textBaseline = "middle";
+  x.fillText(String(num).padStart(2, "0"), 128, 86);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  numTexCache.set(key, t); return t;
+}
 function limb(parent, a, b, r, m) {
   const dir = new THREE.Vector3().subVectors(b, a);
   const len = dir.length();
@@ -516,8 +692,6 @@ function box(parent, w, h, d, m, x, y, z) {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
   mesh.position.set(x, y, z); mesh.castShadow = true; parent.add(mesh); return mesh;
 }
-
-// Hull outline (top view). Bow at -z after rotation.
 const outline = [[0, 1.55], [0.25, 1.3], [0.45, 0.7], [0.52, 0], [0.5, -0.8], [0.42, -1.2], [0.2, -1.32], [0, -1.34], [-0.2, -1.32], [-0.42, -1.2], [-0.5, -0.8], [-0.52, 0], [-0.45, 0.7], [-0.25, 1.3]];
 function outlineShape(sx = 1, sy = 1, dy = 0) {
   const s = new THREE.Shape();
@@ -527,73 +701,66 @@ function outlineShape(sx = 1, sy = 1, dy = 0) {
 }
 const hullGeo = new THREE.ExtrudeGeometry(outlineShape(), { depth: 0.32, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.07, bevelSegments: 3, curveSegments: 4 });
 hullGeo.rotateX(-Math.PI / 2);
-const hull = new THREE.Mesh(hullGeo, matHull);
-hull.castShadow = true; hull.receiveShadow = true;
-craftGroup.add(hull);
-
 const deckGeo = new THREE.ExtrudeGeometry(outlineShape(0.74, 0.78, 0.05), { depth: 0.1, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.03, bevelSegments: 2, curveSegments: 4 });
 deckGeo.rotateX(-Math.PI / 2);
-const deck = new THREE.Mesh(deckGeo, matNavy);
-deck.position.y = 0.34; deck.castShadow = true;
-craftGroup.add(deck);
+const nozzleGeo = new THREE.CylinderGeometry(0.2, 0.26, 0.6, 18);
+nozzleGeo.rotateX(Math.PI / 2);
 
-// Racing stripes on both sides
-for (const sx of [-1, 1]) {
-  const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.1, 2.4), matTurq);
-  stripe.position.set(sx * 0.522, 0.14, 0.05); craftGroup.add(stripe);
-  const stripe2 = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.03, 2.4), matOrange);
-  stripe2.position.set(sx * 0.522, 0.07, 0.05); craftGroup.add(stripe2);
-}
-// Race number livery
-const numTex = (() => {
-  const c = document.createElement("canvas"); c.width = 256; c.height = 160;
-  const x = c.getContext("2d");
-  x.fillStyle = "#0b2545"; x.beginPath(); x.roundRect(12, 12, 232, 136, 30); x.fill();
-  x.fillStyle = "#ff6b1a"; x.font = "900 118px Arial, Helvetica, sans-serif"; x.textAlign = "center"; x.textBaseline = "middle";
-  x.fillText("07", 128, 86);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
-})();
-const numMat = new THREE.MeshStandardMaterial({ map: numTex, transparent: true, roughness: 0.4 });
-for (const sx of [-1, 1]) {
-  const p = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.31), numMat);
-  p.position.set(sx * 0.535, 0.24, -0.25); p.rotation.y = sx * Math.PI / 2;
-  craftGroup.add(p);
-}
-// Intake grate and nozzle
-box(craftGroup, 0.5, 0.05, 0.55, matDark, 0, 0.4, 0.95);
-for (let i = 0; i < 4; i++) box(craftGroup, 0.46, 0.06, 0.03, matChrome, 0, 0.42, 0.72 + i * 0.12);
-const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.26, 0.6, 18), matChrome);
-nozzle.rotation.x = Math.PI / 2; nozzle.position.set(0, 0.2, 1.36); nozzle.castShadow = true;
-craftGroup.add(nozzle);
-const nozzleRing = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.03, 8, 20), matDark);
-nozzleRing.position.set(0, 0.2, 1.66); craftGroup.add(nozzleRing);
-// Seat, foot platforms, handlebars
-box(craftGroup, 0.4, 0.14, 0.7, matDark, 0, 0.5, 0.25);
-for (const sx of [-1, 1]) box(craftGroup, 0.22, 0.05, 0.66, matDark, sx * 0.36, 0.3, 0.12);
-limb(craftGroup, new THREE.Vector3(0, 0.5, -0.25), new THREE.Vector3(0, 0.98, -0.5), 0.035, matChrome);
-limb(craftGroup, new THREE.Vector3(-0.36, 0.98, -0.52), new THREE.Vector3(0.36, 0.98, -0.52), 0.03, matChrome);
-for (const sx of [-1, 1]) limb(craftGroup, new THREE.Vector3(sx * 0.3, 0.98, -0.52), new THREE.Vector3(sx * 0.46, 0.98, -0.5), 0.05, matDark);
-// Rider: legs in craft space, torso/arms/helmet in leaning upper group
-for (const sx of [-1, 1]) {
-  limb(craftGroup, new THREE.Vector3(sx * 0.13, 0.62, 0.25), new THREE.Vector3(sx * 0.16, 0.58, -0.12), 0.075, matNavy);
-  limb(craftGroup, new THREE.Vector3(sx * 0.16, 0.58, -0.12), new THREE.Vector3(sx * 0.36, 0.3, -0.04), 0.065, matNavy);
-  box(craftGroup, 0.16, 0.08, 0.24, matDark, sx * 0.36, 0.3, 0.02);
-}
-box(upper, 0.38, 0.16, 0.36, matNavy, ...rel(0, 0.66, 0.25).toArray());
-const torso = box(upper, 0.44, 0.5, 0.26, matVest, ...rel(0, 0.98, 0.12).toArray());
-box(upper, 0.46, 0.08, 0.28, matTurq, ...rel(0, 0.86, 0.12).toArray());
-for (const sx of [-1, 1]) {
-  limb(upper, rel(sx * 0.2, 1.18, 0.0), rel(sx * 0.34, 0.99, -0.48), 0.055, matTurq);
-  limb(upper, rel(sx * 0.2, 1.18, 0.0), rel(sx * 0.1, 0.8, 0.02), 0.07, matTurq);
-}
-const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.19, 20, 14), matHelmet);
-helmet.position.copy(rel(0, 1.4, 0.02)); helmet.castShadow = true; upper.add(helmet);
-const visor = new THREE.Mesh(new THREE.SphereGeometry(0.16, 16, 10, -Math.PI / 2, Math.PI, 0.2, 0.9), matVisor);
-visor.position.copy(rel(0, 1.4, 0.02)); visor.rotation.y = Math.PI / 2; visor.scale.set(0.9, 0.7, 1); upper.add(visor);
-box(upper, 0.05, 0.02, 0.36, mat(0xff2e3d), ...rel(0, 1.56, 0.02).toArray());
-for (const sx of [-1, 1]) {
-  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.16, 10), matDark);
-  grip.rotation.z = Math.PI / 2; grip.position.set(sx * 0.4, 0.98, -0.52); craftGroup.add(grip);
+function buildJetSki(accent, num) {
+  const group = new THREE.Group();
+  const pivot = new THREE.Vector3(0, 0.6, 0.25);
+  const upper = new THREE.Group();
+  upper.position.copy(pivot);
+  group.add(upper);
+  const rel = (x, y, z) => new THREE.Vector3(x, y, z).sub(pivot);
+  const matAcc = accentMat(accent);
+
+  const hull = new THREE.Mesh(hullGeo, matHull);
+  hull.castShadow = true; hull.receiveShadow = true; group.add(hull);
+  const deck = new THREE.Mesh(deckGeo, matNavy);
+  deck.position.y = 0.34; deck.castShadow = true; group.add(deck);
+  for (const sx of [-1, 1]) {
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.1, 2.4), matAcc);
+    stripe.position.set(sx * 0.522, 0.14, 0.05); group.add(stripe);
+    const stripe2 = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.03, 2.4), matOrange);
+    stripe2.position.set(sx * 0.522, 0.07, 0.05); group.add(stripe2);
+    const p = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.31), new THREE.MeshStandardMaterial({ map: numTexture(num, accent), transparent: true, roughness: 0.4 }));
+    p.position.set(sx * 0.535, 0.24, -0.25); p.rotation.y = sx * Math.PI / 2;
+    group.add(p);
+  }
+  box(group, 0.5, 0.05, 0.55, matDark, 0, 0.4, 0.95);
+  for (let i = 0; i < 4; i++) box(group, 0.46, 0.06, 0.03, matChrome, 0, 0.42, 0.72 + i * 0.12);
+  const nozzle = new THREE.Mesh(nozzleGeo, matChrome);
+  nozzle.position.set(0, 0.2, 1.36); nozzle.castShadow = true; group.add(nozzle);
+  const nozzleRing = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.03, 8, 20), matDark);
+  nozzleRing.position.set(0, 0.2, 1.66); group.add(nozzleRing);
+  box(group, 0.4, 0.14, 0.7, matDark, 0, 0.5, 0.25);
+  for (const sx of [-1, 1]) box(group, 0.22, 0.05, 0.66, matDark, sx * 0.36, 0.3, 0.12);
+  limb(group, new THREE.Vector3(0, 0.5, -0.25), new THREE.Vector3(0, 0.98, -0.5), 0.035, matChrome);
+  limb(group, new THREE.Vector3(-0.36, 0.98, -0.52), new THREE.Vector3(0.36, 0.98, -0.52), 0.03, matChrome);
+  for (const sx of [-1, 1]) limb(group, new THREE.Vector3(sx * 0.3, 0.98, -0.52), new THREE.Vector3(sx * 0.46, 0.98, -0.5), 0.05, matDark);
+  for (const sx of [-1, 1]) {
+    limb(group, new THREE.Vector3(sx * 0.13, 0.62, 0.25), new THREE.Vector3(sx * 0.16, 0.58, -0.12), 0.075, matNavy);
+    limb(group, new THREE.Vector3(sx * 0.16, 0.58, -0.12), new THREE.Vector3(sx * 0.36, 0.3, -0.04), 0.065, matNavy);
+    box(group, 0.16, 0.08, 0.24, matDark, sx * 0.36, 0.3, 0.02);
+  }
+  box(upper, 0.38, 0.16, 0.36, matNavy, ...rel(0, 0.66, 0.25).toArray());
+  box(upper, 0.44, 0.5, 0.26, matVest, ...rel(0, 0.98, 0.12).toArray());
+  box(upper, 0.46, 0.08, 0.28, matAcc, ...rel(0, 0.86, 0.12).toArray());
+  for (const sx of [-1, 1]) {
+    limb(upper, rel(sx * 0.2, 1.18, 0.0), rel(sx * 0.34, 0.99, -0.48), 0.055, matTurqRider);
+    limb(upper, rel(sx * 0.2, 1.18, 0.0), rel(sx * 0.1, 0.8, 0.02), 0.07, matTurqRider);
+  }
+  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.19, 20, 14), matHelmet);
+  helmet.position.copy(rel(0, 1.4, 0.02)); helmet.castShadow = true; upper.add(helmet);
+  const visor = new THREE.Mesh(new THREE.SphereGeometry(0.16, 16, 10, -Math.PI / 2, Math.PI, 0.2, 0.9), matVisor);
+  visor.position.copy(rel(0, 1.4, 0.02)); visor.rotation.y = Math.PI / 2; visor.scale.set(0.9, 0.7, 1); upper.add(visor);
+  box(upper, 0.05, 0.02, 0.36, matRedStripe, ...rel(0, 1.56, 0.02).toArray());
+  for (const sx of [-1, 1]) {
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.16, 10), matDark);
+    grip.rotation.z = Math.PI / 2; grip.position.set(sx * 0.4, 0.98, -0.52); group.add(grip);
+  }
+  return { group, upper, nozzle };
 }
 
 /* ==================================================================
@@ -614,7 +781,6 @@ const softTex = (() => {
   x.fillStyle = g; x.fillRect(0, 0, 64, 64);
   return new THREE.CanvasTexture(c);
 })();
-// Additive blending: particles fade to black (invisible) instead of to grey
 const pMat = new THREE.PointsMaterial({ size: 0.55, map: softTex, vertexColors: true, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true });
 const particles = new THREE.Points(pGeo, pMat);
 particles.frustumCulled = false;
@@ -643,66 +809,74 @@ function updateParticles(dt) {
   pGeo.attributes.position.needsUpdate = true;
   pGeo.attributes.color.needsUpdate = true;
 }
-function clearParticles() { pLife.fill(0); pPos.fill(0); for (let i = 0; i < MAXP; i++) pPos[i * 3 + 1] = -1000; }
-// world position of a craft-local point
-function craftPoint(lx, ly, lz) {
-  const sh = Math.sin(craft.h), ch = Math.cos(craft.h);
-  const yP = craft.y + ly - lz * Math.sin(craft.pitch) + lx * Math.sin(craft.roll);
-  return [craft.x + lx * ch + lz * sh, yP, craft.z - lx * sh + lz * ch];
+function clearParticles() { pLife.fill(0); for (let i = 0; i < MAXP; i++) pPos[i * 3 + 1] = -1000; }
+function craftPoint(c, lx, ly, lz) {
+  const sh = Math.sin(c.h), ch = Math.cos(c.h);
+  const yP = c.y + ly - lz * Math.sin(c.pitch) + lx * Math.sin(c.roll);
+  return [c.x + lx * ch + lz * sh, yP, c.z - lx * sh + lz * ch];
 }
-function burst(lx, lz, count, speed, life, lateralBias = 0) {
+function burst(c, lx, lz, count, speed, life) {
   for (let i = 0; i < count; i++) {
-    const [x, y, z] = craftPoint(lx + (Math.random() - 0.5) * 0.4, 0.05, lz);
+    const [x, y, z] = craftPoint(c, lx + (Math.random() - 0.5) * 0.4, 0.05, lz);
     const a = Math.random() * Math.PI * 2, s = speed * (0.4 + Math.random() * 0.8);
-    spawnP(x, y, z, Math.cos(a) * s * 0.6 + lateralBias, 2 + Math.random() * speed * 0.6, Math.sin(a) * s * 0.6, life * (0.6 + Math.random() * 0.5), 0.92, 0.97, 1.0);
+    spawnP(x, y, z, Math.cos(a) * s * 0.6, 2 + Math.random() * speed * 0.6, Math.sin(a) * s * 0.6, life * (0.6 + Math.random() * 0.5), 0.92, 0.97, 1.0);
   }
 }
 
 /* ==================================================================
-   VEHICLE PHYSICS
+   RACER BODIES + VEHICLE PHYSICS (same model for player and AI)
    ================================================================== */
-const craft = {
-  x: 0, z: 0, y: 0, h: 0, vx: 0, vz: 0, vy: 0,
-  pitch: 0, pitchRate: 0, roll: 0, rollRate: 0, yr: 0,
-  fwd: 0, lat: 0, airborne: false, airTime: 0, maxAir: 0,
-  unstable: 0, impactTimer: 0, lastImpact: 0
-};
-const input = { throttle: 0, steer: 0 };
 const clock = { t: 0 };
-const race = { next: 0, time: 0, running: false, done: false, last: { x: 0, z: 0 } };
-let camMode = 0;            // 0 = chase, 1 = cockpit
+let camMode = 0;
 let shake = 0;
+let craft = null;        // player body (set by setupRace)
+let bodies = [];         // all racers, player included
 
-function physicsStep(dt) {
-  const c = craft;
+function makeBody(isPlayer, ai, color, num, name) {
+  const model = buildJetSki(color, num);
+  scene.add(model.group);
+  return {
+    isPlayer, ai, name, color, num, group: model.group, upper: model.upper, nozzle: model.nozzle,
+    x: 0, z: 0, y: 0, h: 0, vx: 0, vz: 0, vy: 0,
+    pitch: 0, pitchRate: 0, roll: 0, rollRate: 0, yr: 0,
+    fwd: 0, lat: 0, airborne: false, airTime: 0, maxAir: 0,
+    unstable: 0, impactTimer: 0, lastImpact: 0,
+    throttle: 0, steer: 0,
+    // race progress
+    nextK: 0, lapsDone: 0, lapStart: 0, lapTimes: [], bestLap: null,
+    finished: false, finishRaw: null, finishIdx: -1, penalty: 0,
+    pos: 0, score: 0, missedK: -1,
+    // stats
+    collisions: 0, offCount: 0, offTimer: 0, offPenalized: false, missedCount: 0, stuckTimer: 0,
+    maxSpeed: 0, airCount: 0, wasAir: false, falseStart: false,
+    // AI state
+    laneBase: 0, laneTimer: 0, overtakeTimer: 0, overtakeSide: 0, overtakeCool: 0, lapseTimer: 0
+  };
+}
+function physicsStep(c, dt, inp) {
   let sh = Math.sin(c.h), ch = Math.cos(c.h);
   let fwd = -c.vx * sh - c.vz * ch;
   const grounded = !c.airborne;
-  const T = input.throttle;
+  const T = inp.throttle;
   const airMul = grounded ? 1 : 0.45;
 
-  // Throttle curve, braking, reverse
   let acc = 0;
   if (T > 0) acc += VEH.accelForce * T * Math.pow(Math.max(0, 1 - Math.max(fwd, 0) / VEH.maxSpeed), VEH.accelCurve) * airMul;
   else if (T < 0) {
     if (fwd > 1) acc -= VEH.brakeDecel * (-T) * (grounded ? 1 : 0.2);
     else acc -= VEH.reverseForce * (-T) * Math.max(0, 1 - Math.abs(fwd) / VEH.reverseMaxSpeed) * airMul;
   }
-  // Water resistance: quadratic + rolling
   acc -= VEH.dragQuad * fwd * Math.abs(fwd);
   acc -= Math.abs(fwd) > 0.3 ? VEH.rollingDrag * Math.sign(fwd) : fwd * 1.1;
 
-  // Steering: authority grows with speed, then tapers at high speed; reverses when backing up
   const spd = Math.abs(fwd);
   const eff = Math.min(1, spd / 3) / (1 + spd / VEH.steerSpeedScale);
   const dir = fwd < -0.5 ? -1 : 1;
-  let yawT = input.steer * VEH.steerRateMax * eff * dir * settings.steerSens;
+  let yawT = inp.steer * VEH.steerRateMax * eff * dir * settings.steerSens;
   if (!grounded) yawT *= VEH.airControl;
   c.yr += (yawT - c.yr) * Math.min(1, VEH.steerLerp * dt);
   c.h += c.yr * dt;
 
-  // Re-project world velocity onto the new heading: lateral slip decays through grip,
-  // so the craft arcs instead of snapping sideways.
   sh = Math.sin(c.h); ch = Math.cos(c.h);
   fwd = -c.vx * sh - c.vz * ch;
   let lat = c.vx * ch - c.vz * sh;
@@ -713,7 +887,6 @@ function physicsStep(dt) {
   c.fwd = fwd; c.lat = lat;
   c.x += c.vx * dt; c.z += c.vz * dt;
 
-  // Buoyancy: four sampling points along the hull
   const bankT = clamp(-c.yr * Math.max(0, fwd) * VEH.bankGain, -VEH.maxBank, VEH.maxBank);
   const pitchT = clamp(acc * 0.006, -0.06, 0.1);
   const t = clock.t;
@@ -723,8 +896,8 @@ function physicsStep(dt) {
     const wz = c.z - lx * sh + lz * ch;
     const yP = c.y - lz * Math.sin(c.pitch) + lx * Math.sin(c.roll);
     const vP = c.vy - lz * c.pitchRate + lx * c.rollRate;
-    const d = waveHeight(wx, wz, t) - yP;            // submersion depth at this point
-    const w = clamp((d + 0.45) / 0.45, 0, 1);         // fade in as the point meets water
+    const d = waveHeight(wx, wz, t) - yP;
+    const w = clamp((d + 0.45) / 0.45, 0, 1);
     const F = clamp(w * (VEH.buoyK * d - VEH.buoyDamp * vP), -30, 70);
     sumF += F; tauP += -lz * F; tauR += lx * F;
     if (d > maxD) maxD = d;
@@ -733,7 +906,6 @@ function physicsStep(dt) {
   c.vy += (-G + 0.25 * sumF) * dt;
   c.y += c.vy * dt;
 
-  // Pitch and roll: buoyancy torques + leveling + lean into turns
   const pAcc = 0.25 * tauP - VEH.pitchStab * (c.pitch - pitchT) - 1.2 * c.pitchRate;
   const rAcc = 0.25 * tauR - VEH.rollStab * (c.roll - bankT) - 1.5 * c.rollRate;
   c.pitchRate += pAcc * dt; c.pitch += c.pitchRate * dt;
@@ -741,31 +913,27 @@ function physicsStep(dt) {
   c.pitch = clamp(c.pitch, -0.7, 0.7);
   c.roll = clamp(c.roll, -1.1, 1.1);
 
-  // Airborne / landing state machine
   const wasAir = c.airborne;
   c.airborne = maxD < -0.45;
   if (c.airborne) { c.airTime += dt; c.maxAir = Math.max(c.maxAir, c.y - waveHeight(c.x, c.z, t)); }
-  if (wasAir && !c.airborne) onLanding(-prevVy);
+  if (!wasAir && c.airborne) c.airCount++;
+  if (wasAir && !c.airborne) onLanding(c, -prevVy);
   if (!c.airborne && c.airTime > 0) c.airTime = 0;
 
-  // Safety: never let the craft sink out of the world
   const surf = waveHeight(c.x, c.z, t);
   if (!isFinite(c.y) || c.y < surf - 3) { c.y = surf - 0.15; c.vy = 0; }
 
   c.impactTimer = Math.max(0, c.impactTimer - dt);
   c.unstable = Math.max(0, c.unstable - dt);
-  c.fwdAcc = acc;
-  // Wave-slam spray at bow
-  if (!c.airborne && Math.abs(c.vy) > 3 && Math.random() < 0.35) burst(0, -0.9, 3, 3, 0.6);
+  c.maxSpeed = Math.max(c.maxSpeed, spd);
+  if (c.isPlayer && !c.airborne && Math.abs(c.vy) > 3 && Math.random() < 0.35) burst(c, 0, -0.9, 3, 3, 0.6);
 }
 
-function onLanding(impact) {
-  const c = craft;
+function onLanding(c, impact) {
   const awkward = Math.abs(c.pitch) > VEH.awkwardPitch || Math.abs(c.roll) > VEH.awkwardRoll || (c.pitch < -0.18 && impact > 6);
   c.lastImpact = impact;
   if (impact > VEH.landingImpact) {
-    shake = Math.min(1.4, shake + impact * 0.06);
-    burst(0, 0.0, 22, 6, 0.9);
+    if (c.isPlayer) { shake = Math.min(1.4, shake + impact * 0.06); burst(c, 0, 0, 22, 6, 0.9); }
     c.impactTimer = 0.8;
   }
   if (awkward && impact > 2) {
@@ -773,190 +941,446 @@ function onLanding(impact) {
     c.rollRate += (Math.random() - 0.5) * impact * 0.9;
     c.pitchRate += -Math.sign(c.pitch || 1) * impact * 0.1;
     c.vx *= 0.8; c.vz *= 0.8;
-    shake = Math.min(1.6, shake + 0.4);
-  }
-  c.landingFlash = awkward ? "AWKWARD LANDING" : "";
-}
-
-function respawn() {
-  const p = race.last;
-  const target = COURSE[Math.min(race.next, COURSE.length - 1)];
-  const h = Math.atan2(-(target.x - p.x), -(target.z - p.z));
-  const sh = Math.sin(h), ch = Math.cos(h);
-  const c = craft;
-  c.h = h; c.yr = 0;
-  c.x = p.x + sh * 8; c.z = p.z + ch * 8;      // spawn just behind the reference point
-  c.vx = c.vz = c.vy = 0;
-  c.pitch = c.roll = c.pitchRate = c.rollRate = 0;
-  c.airborne = false; c.unstable = 0; c.impactTimer = 0; c.airTime = 0; c.maxAir = 0;
-  c.y = waveHeight(c.x, c.z, clock.t) - 0.15;
-  clearParticles();
-  camState.init = false;
-}
-
-function raceUpdate(dt) {
-  const r = race;
-  if (!r.running && !r.done && Math.abs(craft.fwd) > 2) r.running = true;
-  if (r.running && !r.done) r.time += dt;
-  if (r.done) return;
-  const target = COURSE[r.next];
-  if (Math.hypot(craft.x - target.x, craft.z - target.z) < CP_RADIUS) {
-    r.last = { x: target.x, z: target.z };
-    r.next++;
-    if (r.next >= COURSE.length) { r.done = true; r.running = false; onFinish(); }
-    else flash(r.next === COURSE.length - 1 ? "FINISH BUOY AHEAD" : `CHECKPOINT ${r.next} CLEARED`);
+    if (c.isPlayer) shake = Math.min(1.6, shake + 0.4);
   }
 }
 
-/* ==================================================================
-   CAMERA — spring-damped chase cam with wave/landing response
-   ================================================================== */
-const camState = { pos: new THREE.Vector3(), look: new THREE.Vector3(), h: 0, init: false };
-const tmpV = new THREE.Vector3(), tmpL = new THREE.Vector3();
-function updateCamera(dt) {
-  const spd = clamp(Math.abs(craft.fwd) / VEH.maxSpeed, 0, 1);
-  const cockpit = camMode === 1;
-  const dist = (cockpit ? 2.0 : 6.2 + spd * 2.6) * settings.camDist;
-  const height = cockpit ? 1.3 : 2.5 + spd * 0.4;
-  if (!camState.init) { camState.h = craft.h; camState.init = true; camState.pos.set(craft.x, craft.y + 4, craft.z + 8); }
-  const k = settings.camSens;
-  let dh = craft.h - camState.h; dh = Math.atan2(Math.sin(dh), Math.cos(dh));
-  camState.h += dh * (1 - Math.exp(-3.5 * k * dt));
-  const sh = Math.sin(camState.h), ch = Math.cos(camState.h);
-  tmpV.set(craft.x + sh * dist, craft.y + height + (cockpit ? 0 : craft.pitch * 2.4), craft.z + ch * dist);
-  camState.pos.lerp(tmpV, 1 - Math.exp(-4.5 * k * dt));
-  // never go under water
-  const floor = waveHeight(camState.pos.x, camState.pos.z, clock.t) + 1.4;
-  if (camState.pos.y < floor) camState.pos.y = floor;
-  const la = cockpit ? 10 : 6 + spd * 6;
-  tmpL.set(craft.x - sh * la, craft.y + 0.8 + (cockpit ? 0.8 : 0), craft.z - ch * la);
-  camState.look.lerp(tmpL, 1 - Math.exp(-8 * k * dt));
-  shake *= Math.exp(-3 * dt);
-  const s = shake * 0.22;
-  camera.position.set(camState.pos.x + (Math.random() - 0.5) * s, camState.pos.y + (Math.random() - 0.5) * s, camState.pos.z + (Math.random() - 0.5) * s);
-  camera.lookAt(camState.look);
-  const fov = (cockpit ? 72 : 58) + spd * 10;
-  if (Math.abs(camera.fov - fov) > 0.05) { camera.fov = fov; camera.updateProjectionMatrix(); }
+// Recovery: place the racer at the last gate it cleared, facing the next gate.
+function resetToGate(b) {
+  const C = RACE.course;
+  const p = prevOf(C, b.nextK);
+  const g = gateOf(C, b.nextK);
+  b.h = headingTo(g.x - p.x, g.z - p.z);
+  b.x = p.x; b.z = p.z;
+  b.vx = b.vz = b.vy = 0; b.yr = 0;
+  b.pitch = b.roll = b.pitchRate = b.rollRate = 0;
+  b.airborne = false; b.unstable = 0; b.impactTimer = 0; b.airTime = 0;
+  b.y = waveHeight(b.x, b.z, clock.t) - 0.15;
+  b.stuckTimer = 0; b.offTimer = 0; b.offPenalized = false;
+  if (b.isPlayer) clearParticles();
 }
 
 /* ==================================================================
-   INPUT
+   RACE ENGINE — course validation, lap tracking, standings, penalties
    ================================================================== */
-const held = new Set();
-const GAME_KEYS = new Set(["KeyW", "KeyS", "KeyA", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"]);
-window.addEventListener("keydown", (e) => {
-  if (GAME_KEYS.has(e.code)) e.preventDefault();
-  if (e.repeat && e.code !== "Escape") return;
-  held.add(e.code);
-  if (e.code === "Escape") { togglePause(); }
-  else if (e.code === "KeyR" && state === "playing") { respawn(); flash("RESET TO SAFE POSITION"); }
-  else if (e.code === "KeyC" && state === "playing") { camMode = 1 - camMode; flash(camMode ? "COCKPIT VIEW" : "CHASE VIEW"); }
-});
-window.addEventListener("keyup", (e) => held.delete(e.code));
-window.addEventListener("blur", () => held.clear());
-function readInput() {
-  const live = state === "playing";
+const RACE = {
+  state: "idle",            // idle | countdown | racing | finishing | results
+  course: null, difficulty: "medium",
+  time: 0, countdown: 0, goFlash: 0,
+  finishOrder: [], standings: [], playerFinishAt: null,
+  lastPlayerPos: 0, resultsTimer: 0
+};
+const pairCool = new Map();
+
+function dist2d(ax, az, bx, bz) { return Math.hypot(ax - bx, az - bz); }
+function routeDist(C, x, z) {
+  let best = Infinity;
+  for (const [a, b] of C.segs) {
+    const vx = b.x - a.x, vz = b.z - a.z, L2 = vx * vx + vz * vz || 1;
+    const t = clamp(((x - a.x) * vx + (z - a.z) * vz) / L2, 0, 1);
+    best = Math.min(best, Math.hypot(a.x + vx * t - x, a.z + vz * t - z));
+  }
+  return best;
+}
+function scoreOf(b) {
+  if (b.finished) return 1e9 - b.finishIdx;
+  const g = gateOf(RACE.course, b.nextK);
+  return b.nextK * 10000 - Math.min(9999, dist2d(b.x, b.z, g.x, g.z));
+}
+function computeStandings() {
+  const arr = bodies.slice().sort((a, b) => (b.score = scoreOf(b)) - (a.score = scoreOf(a)));
+  arr.forEach((b, i) => (b.pos = i + 1));
+  RACE.standings = arr;
+}
+function warn(text, kind = "") {
+  const el = document.getElementById("warn");
+  el.textContent = text; el.className = "hud-warn on " + kind;
+  warnTimer = 2.2;
+}
+let warnTimer = 0;
+function flash(text) { flashText = text; flashTimer = 2.4; }
+let flashTimer = 0, flashText = "";
+
+function checkGates(b) {
+  if (b.finished) return;
+  const C = RACE.course;
+  const k = b.nextK;
+  const g = gateOf(C, k);
+  if (dist2d(b.x, b.z, g.x, g.z) < CP_RADIUS) {
+    if (isLapGate(C, k)) {
+      const lt = RACE.time - b.lapStart;
+      b.lapTimes.push(lt);
+      b.bestLap = b.bestLap == null ? lt : Math.min(b.bestLap, lt);
+      b.lapStart = RACE.time;
+      b.lapsDone++;
+      if (b.isPlayer) flash(`LAP ${b.lapsDone} · ${fmtTime(lt)}`);
+    }
+    b.nextK++;
+    b.missedK = -1;
+    if (b.isPlayer) warn(`GATE ${((k % C.N) + 1)} / ${C.N} CLEARED`, "good");
+    if (k === C.finishK) finishBody(b);
+    return;
+  }
+  // Skip detection: a gate ahead of the expected one is in range but the expected one was not cleared
+  const kn = k + 1;
+  if (kn <= C.finishK && b.missedK !== kn) {
+    const g2 = gateOf(C, kn);
+    if (dist2d(b.x, b.z, g2.x, g2.z) < CP_RADIUS) {
+      b.missedK = kn; b.missedCount++;
+      if (b.isPlayer) { b.penalty += PENALTY.missedGate; warn(`MISSED CHECKPOINT · TURN BACK · +${PENALTY.missedGate}S`, "bad"); }
+    }
+  }
+}
+function finishBody(b) {
+  b.finished = true;
+  b.finishRaw = RACE.time;
+  b.finishIdx = RACE.finishOrder.length;
+  RACE.finishOrder.push(b);
+  if (b.isPlayer) {
+    RACE.playerFinishAt = RACE.time;
+    flash("FINISH · " + fmtTime(RACE.time));
+    warn("FINISHED · P" + (b.finishIdx + 1), "good");
+  }
+}
+
+function offCourseAndStuck(b, dt) {
+  const C = RACE.course;
+  if (b.finished) { b.offTimer = 0; return; }
+  const off = routeDist(C, b.x, b.z) > C.width;
+  if (off) {
+    b.offTimer += dt;
+    if (b.offTimer > 2.5 && !b.offPenalized) {
+      b.offPenalized = true; b.offCount++; b.penalty += PENALTY.offCourse;
+      if (b.isPlayer) warn(`OFF COURSE · +${PENALTY.offCourse}S`, "bad");
+    }
+    if (b.offTimer > 6) { resetToGate(b); if (b.isPlayer) warn("RECOVERED TO COURSE", "good"); }
+  } else { b.offTimer = 0; b.offPenalized = false; }
+  // stuck: throttling hard but barely moving
+  if (Math.abs(b.fwd) < 0.8 && Math.abs(b.throttle) > 0.5 && !b.airborne) b.stuckTimer += dt; else b.stuckTimer = 0;
+  if (b.stuckTimer > 3) {
+    resetToGate(b);
+    if (b.isPlayer) { b.penalty += PENALTY.stuckRecover; warn(`STUCK · RECOVERED · +${PENALTY.stuckRecover}S`, "bad"); }
+  }
+}
+
+function collisions(dt) {
+  for (const [k, v] of pairCool) pairCool.set(k, v - dt);
+  for (let i = 0; i < bodies.length; i++) for (let j = i + 1; j < bodies.length; j++) {
+    const a = bodies[i], b = bodies[j];
+    const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz);
+    if (d >= COLLIDE_DIST || d < 0.01) continue;
+    const key = i + "-" + j;
+    if ((pairCool.get(key) || 0) > 0) continue;
+    pairCool.set(key, 0.6);
+    const nx = dx / d, nz = dz / d, overlap = (COLLIDE_DIST - d) / 2;
+    a.x -= nx * overlap; a.z -= nz * overlap; b.x += nx * overlap; b.z += nz * overlap;
+    for (const r of [a, b]) { r.vx *= 0.85; r.vz *= 0.85; r.rollRate += (Math.random() - 0.5) * 1.5; r.collisions++; }
+    if (a.isPlayer || b.isPlayer) {
+      warn("COLLISION", "bad");
+    }
+  }
+}
+
+function aiThink(b, dt) {
+  const C = RACE.course, d = RACE.difficulty ? DIFF[RACE.difficulty] : DIFF.medium;
+  const p = b.ai || { lineOff: 0, corner: 0.95, overtake: 0.8 };   // neutral profile for auto-driven player
+  b.laneTimer -= dt; b.lapseTimer -= dt; b.overtakeTimer -= dt; b.overtakeCool -= dt;
+  if (b.laneTimer <= 0) {
+    b.laneTimer = 1.2;
+    b.laneBase = p.lineOff * 5 + (Math.random() * 2 - 1) * d.laneNoise;
+    if (Math.random() < d.lapseChance * 1.2) b.lapseTimer = d.lapseTime;
+  }
+  // overtaking: pick the racer ahead, if close and slower, dive to the side away from them
+  const idx = RACE.standings.indexOf(b);
+  const ahead = idx > 0 ? RACE.standings[idx - 1] : null;
+  if (ahead && b.overtakeTimer <= 0 && b.overtakeCool <= 0 && !ahead.finished) {
+    const gap = dist2d(ahead.x, ahead.z, b.x, b.z);
+    if (gap < 22 && ahead.fwd < b.fwd - 0.5 && Math.random() < dt * d.overtake * p.overtake * 0.8) {
+      const g = gateOf(C, b.nextK), pr = prevOf(C, b.nextK);
+      const u = unitDir(pr, g), nx = -u.z, nz = u.x;
+      const latAhead = (ahead.x - b.x) * nx + (ahead.z - b.z) * nz;
+      b.overtakeSide = latAhead > 0 ? -1 : 1;
+      b.overtakeTimer = 4; b.overtakeCool = 7;
+    }
+  }
+  if (ahead && !ahead.finished && b.overtakeTimer > 0 && dist2d(ahead.x, ahead.z, b.x, b.z) > 14) b.overtakeTimer = 0;
+  let lane = b.laneBase + (b.overtakeTimer > 0 ? b.overtakeSide * 7 : 0);
+
+  // target: gate-relative point offset to the chosen lane
+  const g = gateOf(C, b.nextK), pr = prevOf(C, b.nextK);
+  const u = unitDir(pr, g), nx = -u.z, nz = u.x;
+  let tx = g.x + nx * lane, tz = g.z + nz * lane;
+  // avoidance: a racer just ahead in our lane pushes our line sideways (smaller effect on easy)
+  const fx = -Math.sin(b.h), fz = -Math.cos(b.h);
+  for (const o of bodies) {
+    if (o === b || o.finished) continue;
+    const ox = o.x - b.x, oz = o.z - b.z;
+    const along = ox * fx + oz * fz;
+    const latO = ox * nx + oz * nz;
+    if (along > 0 && along < 10 && Math.abs(latO) < 4) {
+      lane += (latO > 0 ? -1 : 1) * 3.5 * d.avoid * (1 - along / 12);
+      tx = g.x + nx * lane; tz = g.z + nz * lane;
+    }
+  }
+  const hDes = headingTo(tx - b.x, tz - b.z);
+  const hErr = wrapAng(hDes - b.h);
+  let steer = clamp(hErr * 2.4, -1, 1);
+
+  // corner speed: slowest of the next gates within lookahead
+  let target = VEH.maxSpeed;
+  for (let j = 0; j < d.lookahead; j++) {
+    const k = b.nextK + j;
+    if (!C.loop && k > C.finishK) break;
+    const gk = gateOf(C, k), pk = prevOf(C, k), nk = gateOf(C, k + 1);
+    const u1 = unitDir(pk, gk), u2 = unitDir(gk, nk);
+    const turn = Math.acos(clamp(u1.x * u2.x + u1.z * u2.z, -1, 1));
+    const cornerF = 1 - clamp(turn / 1.6, 0, 1) * 0.35;
+    target = Math.min(target, VEH.maxSpeed * cornerF);
+  }
+  target *= d.speedF * p.corner;
+  if (b.unstable > 0 || b.airborne) target *= 0.6;
+  target *= 1 - clamp(Math.abs(hErr), 0, 1.2) * 0.15;
+  let throttle = clamp((target - b.fwd) * 0.6, -1, 1);
+  if (b.fwd < -0.5) throttle = 1;
+  if (b.lapseTimer > 0) { throttle = 0; steer *= 0.5; }
+  b.throttle = throttle;
+  b.steer = steer;
+}
+
+function readPlayerInput() {
+  // countdown reads input too, so a throttle held before GO is caught as a false start
+  const live = state === "racing" || state === "finishing" || state === "countdown";
   const up = held.has("KeyW") || held.has("ArrowUp"), dn = held.has("KeyS") || held.has("ArrowDown");
   const lf = held.has("KeyA") || held.has("ArrowLeft"), rt = held.has("KeyD") || held.has("ArrowRight");
-  input.throttle = live ? (up ? 1 : 0) - (dn ? 1 : 0) : 0;
-  input.steer = live ? (lf ? 1 : 0) - (rt ? 1 : 0) : 0;
+  const canDrive = live && !craft.finished;
+  craft.throttle = canDrive ? (up ? 1 : 0) - (dn ? 1 : 0) : 0;
+  craft.steer = canDrive ? (lf ? 1 : 0) - (rt ? 1 : 0) : 0;
 }
 
-/* ==================================================================
-   AUDIO — simple procedural engine hum (WebAudio)
-   ================================================================== */
-let audio = null;
-function ensureAudio() {
-  if (audio) return;
-  try {
-    const AC = window.AudioContext || window.webkitAudioContext;
-    const ctx = new AC();
-    const osc = ctx.createOscillator(); osc.type = "sawtooth"; osc.frequency.value = 40;
-    const filt = ctx.createBiquadFilter(); filt.type = "lowpass"; filt.frequency.value = 500;
-    const gain = ctx.createGain(); gain.gain.value = 0;
-    osc.connect(filt); filt.connect(gain); gain.connect(ctx.destination); osc.start();
-    audio = { ctx, osc, filt, gain };
-  } catch (e) { audio = null; }
-}
-function updateAudio() {
-  if (!audio) return;
-  const a = audio, now = a.ctx.currentTime;
-  const spd = Math.abs(craft.fwd);
-  const target = state === "playing" ? settings.volume * 0.07 * (0.35 + 0.65 * spd / VEH.maxSpeed) : 0;
-  a.gain.gain.setTargetAtTime(target, now, 0.08);
-  a.osc.frequency.setTargetAtTime(38 + spd * 2.4 + Math.max(0, input.throttle) * 12, now, 0.1);
-  a.filt.frequency.setTargetAtTime(380 + spd * 40, now, 0.1);
+function raceTick(dt) {
+  RACE.time += dt;
+  for (const b of bodies) if (!b.isPlayer || RACE.autoPlayer) aiThink(b, dt);
+  const steps = Math.max(1, Math.ceil(dt / (1 / 120)));
+  const sdt = dt / steps;
+  for (let i = 0; i < steps; i++) for (const b of bodies) physicsStep(b, sdt, b);
+  for (const b of bodies) {
+    if (b.isPlayer && b.finished) { b.throttle = 0; b.steer = 0; }
+    b.stuckTimer = b.stuckTimer || 0;
+    checkGates(b);
+    offCourseAndStuck(b, dt);
+  }
+  collisions(dt);
+  computeStandings();
+  const pl = craft;
+  if (pl.pos !== RACE.lastPlayerPos && RACE.lastPlayerPos) {
+    const better = pl.pos < RACE.lastPlayerPos;
+    flash(`${better ? "POSITION GAINED" : "POSITION LOST"} · P${pl.pos}`);
+    if (better) warn(`OVERTAKE · P${pl.pos}`, "good");
+  }
+  RACE.lastPlayerPos = pl.pos;
+  // race end: player finished -> let the field finish for up to 25 s, then results
+  if (state === "racing" && craft.finished) { state = "finishing"; RACE.state = "finishing"; RACE.resultsTimer = 25; }
+  if (state === "finishing") {
+    RACE.resultsTimer -= dt;
+    if (RACE.finishOrder.length >= bodies.length || RACE.resultsTimer <= 0) showResults();
+  }
 }
 
-/* ==================================================================
-   GAME STATE MACHINE
-   ================================================================== */
-let state = "menu";     // menu | loading | playing | paused | restarting | settings | finished | ended
-let settingsReturn = "menu";
-const $ = (id) => document.getElementById(id);
-const screens = { loading: $("loading"), menu: $("menu"), settings: $("settings"), pause: $("pause"), finish: $("finish"), ended: $("ended"), hud: $("hud") };
-function showOnly(name) {
-  for (const k in screens) screens[k].classList.toggle("hidden", k !== name);
-}
-function showScreen(name) { screens[name].classList.remove("hidden"); }
-let flashTimer = 0, flashText = "";
-function flash(text) { flashText = text; flashTimer = 2.2; }
 function fmtTime(s) {
+  if (s == null || !isFinite(s)) return "--:--.-";
   const m = Math.floor(s / 60), sec = s - m * 60;
   return `${String(m).padStart(2, "0")}:${sec.toFixed(1).padStart(4, "0")}`;
 }
-function onFinish() {
-  $("final-time").textContent = fmtTime(race.time);
-  state = "finished";
-  showOnly("finish");
-  screens.hud.classList.add("hidden");
-  showScreen("finish");
+const ordinal = (n) => n + (["TH", "ST", "ND", "RD"][(n % 100 > 10 && n % 100 < 14) ? 0 : n % 10] || "TH");
+function gapText(b) {
+  return b.finished ? "+" + fmtTime(finalTime(b) - finalTime(RACE.finishOrder[0])).replace(/^00:/, "").slice(0) : "DNF";
+}
+function finalTime(b) { return b.finished ? b.finishRaw + b.penalty : Infinity; }
+
+/* ----- Race lifecycle ----- */
+function placeGrid(C) {
+  const sPos = C.loop ? C.cps[0] : C.start;
+  const dir = C.loop ? unitDir(C.cps[0], C.cps[1]) : unitDir(C.start, C.cps[0]);
+  const perp = { x: -dir.z, z: dir.x };
+  bodies.forEach((b, i) => {
+    const row = Math.floor(i / 2), side = i % 2 ? 1 : -1;
+    const back = 8 + row * 10;
+    b.x = sPos.x - dir.x * back + perp.x * side * 4.5;
+    b.z = sPos.z - dir.z * back + perp.z * side * 4.5;
+    b.h = headingTo(dir.x, dir.z);
+    b.vx = b.vz = b.vy = 0; b.yr = 0; b.pitch = b.roll = b.pitchRate = b.rollRate = 0;
+    b.airborne = false; b.fwd = 0; b.throttle = 0; b.steer = 0;
+    b.y = waveHeight(b.x, b.z, clock.t) - 0.15;
+    b.nextK = 0; b.lapsDone = 0; b.lapStart = 0; b.lapTimes = []; b.bestLap = null;
+    b.finished = false; b.finishRaw = null; b.finishIdx = -1; b.penalty = 0; b.missedK = -1;
+    b.collisions = 0; b.offCount = 0; b.offTimer = 0; b.offPenalized = false; b.missedCount = 0; b.stuckTimer = 0;
+    b.maxSpeed = 0; b.airCount = 0; b.falseStart = false; b.maxAir = 0; b.airTime = 0;
+    b.unstable = 0; b.impactTimer = 0; b.lapseTimer = 0; b.overtakeTimer = 0; b.overtakeCool = 0; b.laneTimer = 0;
+    b.laneBase = b.isPlayer ? 0 : b.ai.lineOff * 5;
+  });
 }
 
-function beginRace() {
-  race.next = 0; race.time = 0; race.running = false; race.done = false; race.last = { x: 0, z: 0 };
-  craft.vx = craft.vz = 0;
-  respawn();
-  flash("RUN THE BUOY COURSE");
+function setupRace(courseId, diff) {
+  const C = courseById(courseId);
+  RACE.course = C;
+  RACE.difficulty = diff;
+  for (const b of bodies) scene.remove(b.group);
+  bodies = [];
+  pairCool.clear();
+  craft = makeBody(true, null, PLAYER_COLOR, 7, "YOU");
+  craft.isPlayer = true;
+  bodies.push(craft);
+  // roster racers
+  ROSTER.forEach((r) => bodies.push(makeBody(false, r, r.color, r.num, r.name)));
+  // player starts on grid slot 4 (middle of the field)
+  const order = [bodies[1], bodies[2], bodies[3], craft, bodies[4], bodies[5], bodies[6], bodies[7]];
+  bodies = order;
+  buildCourse(C);
+  placeGrid(C);
+  RACE.finishOrder = []; RACE.standings = bodies.slice();
+  RACE.time = 0; RACE.lastPlayerPos = 0; RACE.playerFinishAt = null;
+  RACE.state = "idle";
+  waterFocus = { x: craft.x, z: craft.z };
+  camState.init = false;
+  clearParticles();
+  computeStandings();
 }
+
+function beginCountdown() {
+  RACE.state = "countdown";
+  RACE.countdown = COUNTDOWN_START + 1.2;   // 3,2,1,GO plus a short hold on GO
+  craft.falseStart = false;
+  showOnly("hud"); showScreen("countdown-el");
+  warn("", "");
+  $("warn").classList.remove("on");
+}
+function updateCountdown(dt) {
+  RACE.countdown -= dt;
+  const el = $("countdown");
+  const c = RACE.countdown;
+  // false start: throttle held before the GO
+  if (c > 1.2 && craft.throttle > 0.3 && !craft.falseStart) {
+    craft.falseStart = true; craft.penalty += PENALTY.falseStart;
+    warn(`FALSE START · +${PENALTY.falseStart}S`, "bad");
+  }
+  const label = c > COUNTDOWN_START ? "" : c > 2 ? "3" : c > 1 ? "2" : c > 0 ? "1" : c > -0.8 ? "GO!" : "";
+  if (label !== el.dataset.label) {
+    el.dataset.label = label; el.textContent = label;
+    el.className = "countdown" + (label === "GO!" ? " go" : "");
+    if (label === "GO!") for (const b of bodies) b.lapStart = 0;
+  }
+  if (label === "" && c > COUNTDOWN_START) el.classList.add("hidden"); else el.classList.remove("hidden");
+  if (c <= 0 && state === "countdown") { state = "racing"; RACE.state = "racing"; RACE.time = 0; for (const b of bodies) b.lapStart = 0; }
+  if (c <= -0.8) el.classList.add("hidden");
+}
+
 function startDriving() {
   ensureAudio();
   if (audio && audio.ctx.state === "suspended") audio.ctx.resume();
-  state = "loading";
   showOnly("loading");
-  setTimeout(() => {
-    beginRace();
-    state = "playing";
-    showOnly("hud");
-  }, 700);
+  state = "loading";
+  setTimeout(() => openSelect(), 500);
 }
-function togglePause() {
-  if (state === "playing") { state = "paused"; showOnly("pause"); }
-  else if (state === "paused") { state = "playing"; showOnly("hud"); }
+
+/* ==================================================================
+   UI STATE
+   ================================================================== */
+let state = "menu";
+let settingsReturn = "menu";
+const $ = (id) => document.getElementById(id);
+const screens = { loading: $("loading"), menu: $("menu"), select: $("select"), settings: $("settings"), pause: $("pause"), results: $("results"), ended: $("ended"), hud: $("hud") };
+function showOnly(name) {
+  for (const k in screens) screens[k].classList.toggle("hidden", k !== name);
+  if (name !== "hud") $("countdown").classList.add("hidden");
+}
+function showScreen(name) { if (screens[name]) screens[name].classList.remove("hidden"); }
+
+function openSelect() {
+  state = "select";
+  renderSelect();
+  showOnly("select");
+}
+let selCourse = "circuit", selDiff = "medium";
+function renderSelect() {
+  const list = $("course-list");
+  list.innerHTML = "";
+  for (const C of COURSES) {
+    const el = document.createElement("div");
+    el.className = "course-card" + (C.id === selCourse ? " sel" : "");
+    el.innerHTML = `<div class="kicker">${C.loop ? "CIRCUIT" : "POINT-TO-POINT"}</div><h3>${C.name}</h3>
+      <div class="stars">${"★".repeat(C.rating)}${"☆".repeat(3 - C.rating)}</div>
+      <p>${C.subtitle}</p><p style="margin-top:10px;opacity:.9">${C.laps} LAP${C.laps > 1 ? "S" : ""} · ${C.N} GATES · ${C.width * 2} M CORRIDOR</p>`;
+    el.onclick = () => { selCourse = C.id; renderSelect(); };
+    list.appendChild(el);
+  }
+  document.querySelectorAll("#diff-list .btn").forEach((b) => b.classList.toggle("sel", b.dataset.diff === selDiff));
+}
+document.querySelectorAll("#diff-list .btn").forEach((b) => (b.onclick = () => { selDiff = b.dataset.diff; renderSelect(); }));
+
+function startRace() {
+  setupRace(selCourse, selDiff);
+  $("fade").classList.remove("on");
+  beginCountdown();
+  state = "countdown";
 }
 function restartRace() {
   state = "restarting";
   $("fade").classList.add("on");
   setTimeout(() => {
-    beginRace();
+    setupRace(RACE.course.id, RACE.difficulty);
     $("fade").classList.remove("on");
-    state = "playing";
-    showOnly("hud");
+    beginCountdown();
+    state = "countdown";
   }, 450);
 }
+function togglePause() {
+  if (state === "countdown" || state === "racing" || state === "finishing") { state = "paused"; RACE.pausedFrom = RACE.state; showOnly("pause"); }
+  else if (state === "paused") {
+    state = RACE.pausedFrom || "racing"; RACE.state = state;
+    showOnly("hud");
+  }
+}
 function toMenu() {
-  state = "menu";
+  state = "menu"; RACE.state = "idle";
+  for (const b of bodies) scene.remove(b.group);
+  bodies = [];
+  setupRace(selCourse, selDiff);   // keep a grid visible behind the menu
   showOnly("menu");
   clearParticles();
 }
-function openSettings(from) {
-  settingsReturn = from;
-  state = "settings";
-  showOnly("settings");
-}
-function closeSettings() {
-  if (settingsReturn === "paused") { state = "paused"; showOnly("pause"); }
-  else toMenu();
+function openSettings(from) { settingsReturn = from; state = "settings"; showOnly("settings"); }
+function closeSettings() { if (settingsReturn === "paused") { state = "paused"; showOnly("pause"); } else toMenu(); }
+
+function showResults() {
+  const C = RACE.course;
+  const order = bodies.slice().sort((a, b) => {
+    if (a.finished && b.finished) return finalTime(a) - finalTime(b);
+    if (a.finished !== b.finished) return a.finished ? -1 : 1;
+    return b.score - a.score;
+  });
+  const me = craft;
+  const myPos = order.indexOf(me) + 1;
+  const winner = order[0];
+  RACE.state = "results"; state = "results";
+  $("res-course").textContent = C.name + " · " + RACE.difficulty.toUpperCase() + " · RACE RESULTS";
+  $("res-pos").textContent = ordinal(myPos);
+  $("res-time").textContent = me.finished ? fmtTime(finalTime(me)) : "DNF";
+  const bests = me.bestLap != null ? fmtTime(me.bestLap) : "--";
+  $("res-best").textContent = "BEST LAP " + bests;
+  const rows = order.map((b, i) => {
+    const t = b.finished ? (i === 0 ? fmtTime(finalTime(b)) : "+" + fmtTime(finalTime(b) - finalTime(winner)).replace(/^00:/, "")) : "DNF";
+    return `<tr class="${b.isPlayer ? "you" : ""}"><td>${i + 1}</td><td>${b.name}${b.isPlayer ? " (YOU)" : ""}</td><td class="r">${t}</td><td class="r">${b.bestLap != null ? fmtTime(b.bestLap) : "--"}</td><td class="r">${b.penalty ? "+" + b.penalty + "s" : "0s"}</td><td class="r">${b.collisions}</td><td class="r">${b.offCount}</td></tr>`;
+  });
+  $("res-table").innerHTML = rows.join("");
+  const stats = [
+    ["TOP SPEED", Math.round(me.maxSpeed * 2.23694) + " MPH"],
+    ["AIRBORNE", me.airCount + " JUMPS"],
+    ["MISSED GATES", String(me.missedCount)],
+    ["FALSE START", me.falseStart ? "YES · +" + PENALTY.falseStart + "S" : "NO"]
+  ];
+  $("res-stats").innerHTML = stats.map(([k, v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`).join("");
+  $("res-laps").textContent = "LAP TIMES · " + (me.lapTimes.length ? me.lapTimes.map((t, i) => `L${i + 1} ${fmtTime(t)}`).join("   ·   ") : "—");
+  showOnly("results");
 }
 
 /* Buttons */
@@ -964,13 +1388,17 @@ $("btn-start").onclick = () => startDriving();
 $("btn-settings").onclick = () => openSettings("menu");
 $("btn-exit").onclick = () => { state = "ended"; showOnly("ended"); };
 $("btn-return").onclick = () => toMenu();
+$("btn-select-back").onclick = () => toMenu();
+$("btn-select-go").onclick = () => startRace();
 $("btn-settings-back").onclick = () => closeSettings();
 $("btn-resume").onclick = () => togglePause();
 $("btn-restart").onclick = () => restartRace();
 $("btn-settings-p").onclick = () => openSettings("paused");
+$("btn-select-p").onclick = () => { RACE.state = "idle"; openSelect(); };
 $("btn-menu").onclick = () => toMenu();
-$("btn-restart-f").onclick = () => restartRace();
-$("btn-menu-f").onclick = () => toMenu();
+$("btn-race-again").onclick = () => restartRace();
+$("btn-res-select").onclick = () => openSelect();
+$("btn-res-menu").onclick = () => toMenu();
 document.querySelectorAll(".btn").forEach((b) => b.addEventListener("mouseup", () => b.blur()));
 
 /* Settings UI */
@@ -993,6 +1421,49 @@ function bindSettings() {
 bindSettings();
 
 /* ==================================================================
+   INPUT
+   ================================================================== */
+const held = new Set();
+const GAME_KEYS = new Set(["KeyW", "KeyS", "KeyA", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"]);
+window.addEventListener("keydown", (e) => {
+  if (GAME_KEYS.has(e.code)) e.preventDefault();
+  if (e.repeat && e.code !== "Escape") return;
+  held.add(e.code);
+  if (e.code === "Escape") togglePause();
+  else if (e.code === "KeyR" && (state === "racing" || state === "countdown" || state === "finishing")) { resetToGate(craft); flash("RESET TO LAST GATE"); }
+  else if (e.code === "KeyC" && (state === "racing" || state === "countdown")) { camMode = 1 - camMode; flash(camMode ? "COCKPIT VIEW" : "CHASE VIEW"); }
+});
+window.addEventListener("keyup", (e) => held.delete(e.code));
+window.addEventListener("blur", () => held.clear());
+
+/* ==================================================================
+   AUDIO — procedural engine hum (WebAudio)
+   ================================================================== */
+let audio = null;
+function ensureAudio() {
+  if (audio) return;
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    const ctx = new AC();
+    const osc = ctx.createOscillator(); osc.type = "sawtooth"; osc.frequency.value = 40;
+    const filt = ctx.createBiquadFilter(); filt.type = "lowpass"; filt.frequency.value = 500;
+    const gain = ctx.createGain(); gain.gain.value = 0;
+    osc.connect(filt); filt.connect(gain); gain.connect(ctx.destination); osc.start();
+    audio = { ctx, osc, filt, gain };
+  } catch (e) { audio = null; }
+}
+function updateAudio() {
+  if (!audio || !craft) return;
+  const a = audio, now = a.ctx.currentTime;
+  const spd = Math.abs(craft.fwd);
+  const live = state === "racing" || state === "countdown" || state === "finishing";
+  const target = live ? settings.volume * 0.07 * (0.35 + 0.65 * spd / VEH.maxSpeed) : 0;
+  a.gain.gain.setTargetAtTime(target, now, 0.08);
+  a.osc.frequency.setTargetAtTime(38 + spd * 2.4 + Math.max(0, craft.throttle) * 12, now, 0.1);
+  a.filt.frequency.setTargetAtTime(380 + spd * 40, now, 0.1);
+}
+
+/* ==================================================================
    RENDER SETUP
    ================================================================== */
 function applyQuality() {
@@ -1010,133 +1481,225 @@ function resize() {
   camera.aspect = w / h; camera.updateProjectionMatrix();
 }
 window.addEventListener("resize", resize);
-applyQuality();
 
-// Initial placement behind start gate; menu orbit shows the bay
-craft.y = waveHeight(0, 0, 0) - 0.15;
-craft.h = 0;
+/* Camera: spring-damped chase cam with wave/landing response */
+const camState = { pos: new THREE.Vector3(), look: new THREE.Vector3(), h: 0, init: false };
+const tmpV = new THREE.Vector3(), tmpL = new THREE.Vector3();
+function updateCamera(dt) {
+  const spd = clamp(Math.abs(craft.fwd) / VEH.maxSpeed, 0, 1);
+  const cockpit = camMode === 1;
+  const dist = (cockpit ? 2.0 : 6.2 + spd * 2.6) * settings.camDist;
+  const height = cockpit ? 1.3 : 2.5 + spd * 0.4;
+  if (!camState.init) { camState.h = craft.h; camState.init = true; camState.pos.set(craft.x, craft.y + 4, craft.z + 8); }
+  const k = settings.camSens;
+  camState.h += wrapAng(craft.h - camState.h) * (1 - Math.exp(-3.5 * k * dt));
+  const sh = Math.sin(camState.h), ch = Math.cos(camState.h);
+  tmpV.set(craft.x + sh * dist, craft.y + height + (cockpit ? 0 : craft.pitch * 2.4), craft.z + ch * dist);
+  camState.pos.lerp(tmpV, 1 - Math.exp(-4.5 * k * dt));
+  const floor = waveHeight(camState.pos.x, camState.pos.z, clock.t) + 1.4;
+  if (camState.pos.y < floor) camState.pos.y = floor;
+  const la = cockpit ? 10 : 6 + spd * 6;
+  tmpL.set(craft.x - sh * la, craft.y + 0.8 + (cockpit ? 0.8 : 0), craft.z - ch * la);
+  camState.look.lerp(tmpL, 1 - Math.exp(-8 * k * dt));
+  shake *= Math.exp(-3 * dt);
+  const s = shake * 0.22;
+  camera.position.set(camState.pos.x + (Math.random() - 0.5) * s, camState.pos.y + (Math.random() - 0.5) * s, camState.pos.z + (Math.random() - 0.5) * s);
+  camera.lookAt(camState.look);
+  const fov = (cockpit ? 72 : 58) + spd * 10;
+  if (Math.abs(camera.fov - fov) > 0.05) { camera.fov = fov; camera.updateProjectionMatrix(); }
+}
 
 /* ==================================================================
-   HUD
+   HUD + MINIMAP
    ================================================================== */
 let hudTimer = 0;
 function updateHUD(dt) {
   flashTimer = Math.max(0, flashTimer - dt);
+  warnTimer = Math.max(0, warnTimer - dt);
+  if (warnTimer === 0) $("warn").classList.remove("on");
   hudTimer -= dt;
   if (hudTimer > 0) return;
   hudTimer = 0.08;
+  const C = RACE.course;
+  if (!C || !craft) return;
   $("spd").textContent = Math.round(Math.abs(craft.fwd) * 2.23694);
-  let status = "STABLE · ON WATER", warn = false;
+  let status = "STABLE · ON WATER", bad = false;
   if (craft.airborne) status = "AIRBORNE";
-  else if (craft.unstable > 0) { status = "UNSTABLE · RECOVERING"; warn = true; }
-  else if (craft.impactTimer > 0) { status = "LANDING IMPACT"; warn = true; }
+  else if (craft.unstable > 0) { status = "UNSTABLE · RECOVERING"; bad = true; }
+  else if (craft.impactTimer > 0) { status = "LANDING IMPACT"; bad = true; }
   else if (Math.abs(craft.yr) > 0.6 && craft.fwd > 8) status = "CARVING TURN";
+  else if (craft.offTimer > 0.5) { status = "OFF COURSE · RETURN"; bad = true; }
   else if (craft.fwd < -0.5) status = "REVERSE";
   $("status").textContent = status;
-  $("status").classList.toggle("warn", warn);
-  $("pos").textContent = "1 / 1";
-  $("cp").textContent = `CHECKPOINT ${Math.min(race.next, COURSE.length - 1)} / ${COURSE.length - 1}`;
-  $("lap").textContent = "TIME " + fmtTime(race.time);
+  $("status").classList.toggle("warn", bad);
+
+  $("race-timer").textContent = fmtTime(RACE.time);
+  const lap = Math.min(C.laps, craft.lapsDone + 1);
+  $("lap-line").textContent = C.loop ? `LAP ${lap} / ${C.laps}` : `GATE ${Math.min(craft.nextK, C.N)} / ${C.N}`;
+  const gb = $("gate-bar");
+  if (gb.childElementCount !== C.N) { gb.innerHTML = ""; for (let i = 0; i < C.N; i++) gb.appendChild(document.createElement("i")); }
+  const cur = C.loop ? craft.nextK % C.N : Math.min(craft.nextK, C.N - 1);
+  [...gb.children].forEach((el, i) => {
+    el.className = (C.loop ? i < craft.nextK % C.N && craft.nextK > 0 : i < craft.nextK) ? "on" : (i === cur ? "cur" : "");
+  });
+
+  const p = craft.pos, total = bodies.length;
+  $("pos-big").innerHTML = `${p}<small>${ordinal(p).slice(String(p).length)}</small> <span style="font-size:20px;font-style:normal;opacity:.8">/ ${total}</span>`;
   $("flash").textContent = flashTimer > 0 ? flashText : "";
-  const thr = input.throttle;
-  const el = $("thr");
+
+  const ai = RACE.standings.indexOf(craft);
+  const ahead = ai > 0 ? RACE.standings[ai - 1] : null, behind = ai < total - 1 ? RACE.standings[ai + 1] : null;
+  const gapM = (o) => Math.round(dist2d(o.x, o.z, craft.x, craft.z));
+  $("ahead").innerHTML = (ahead ? `AHEAD · <b>${ahead.name}</b> · ${gapM(ahead)} M<br>` : "") + (behind ? `BEHIND · ${behind.name} · ${gapM(behind)} M` : "");
+
+  const thr = craft.throttle, el = $("thr");
   el.style.left = thr >= 0 ? "50%" : (50 + thr * 50) + "%";
   el.style.width = Math.abs(thr) * 50 + "%";
   el.style.background = thr < 0 ? "var(--orange)" : "var(--turq)";
+  drawMinimap();
+}
+const mm = $("minimap"), mctx = mm.getContext("2d");
+let mmBounds = null, mmBoundsFor = null;
+function drawMinimap() {
+  const C = RACE.course;
+  if (!C) return;
+  if (mmBoundsFor !== C) {
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const p of C.cps) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); }
+    const pad = C.width + 30;
+    mmBounds = { x0: x0 - pad, x1: x1 + pad, z0: z0 - pad, z1: z1 + pad }; mmBoundsFor = C;
+  }
+  const W = mm.width, H = mm.height, b = mmBounds;
+  const s = Math.min(W / (b.x1 - b.x0), H / (b.z1 - b.z0));
+  const ox = (W - (b.x1 - b.x0) * s) / 2, oy = (H - (b.z1 - b.z0) * s) / 2;
+  const mapX = (x) => ox + (x - b.x0) * s, mapY = (z) => oy + (b.z1 - z) * s;
+  mctx.clearRect(0, 0, W, H);
+  mctx.lineCap = "round"; mctx.lineJoin = "round";
+  // corridor
+  mctx.strokeStyle = "rgba(31,195,187,0.14)"; mctx.lineWidth = C.width * 2 * s;
+  mctx.beginPath();
+  C.segs.forEach(([a, bb], i) => { if (i === 0) mctx.moveTo(mapX(a.x), mapY(a.z)); mctx.lineTo(mapX(bb.x), mapY(bb.z)); });
+  mctx.stroke();
+  // route
+  mctx.strokeStyle = "rgba(238,248,251,0.55)"; mctx.lineWidth = 2;
+  mctx.stroke();
+  // gates
+  C.cps.forEach((p, i) => {
+    mctx.fillStyle = (C.loop && i === 0) || (!C.loop && i === C.N - 1) ? "#ffffff" : "#ffd23f";
+    mctx.beginPath(); mctx.arc(mapX(p.x), mapY(p.z), 3.5, 0, Math.PI * 2); mctx.fill();
+  });
+  // racers
+  for (const r of bodies) {
+    if (r.isPlayer) continue;
+    mctx.fillStyle = "#" + r.color.toString(16).padStart(6, "0");
+    mctx.beginPath(); mctx.arc(mapX(r.x), mapY(r.z), 4, 0, Math.PI * 2); mctx.fill();
+  }
+  const p = craft;
+  mctx.fillStyle = "#ffffff"; mctx.strokeStyle = "#1fc3bb"; mctx.lineWidth = 2;
+  mctx.beginPath(); mctx.arc(mapX(p.x), mapY(p.z), 6, 0, Math.PI * 2); mctx.fill(); mctx.stroke();
+  // heading tick
+  mctx.beginPath(); mctx.moveTo(mapX(p.x), mapY(p.z));
+  mctx.lineTo(mapX(p.x - Math.sin(p.h) * 16), mapY(p.z - Math.cos(p.h) * 16)); mctx.strokeStyle = "#1fc3bb"; mctx.stroke();
 }
 
 /* ==================================================================
-   BUOY BOBBING, CHEVRONS, MAIN LOOP
+   MAIN LOOP — single requestAnimationFrame loop
    ================================================================== */
-function animateProps(t) {
-  for (const b of buoyGroups) {
-    const h = waveHeight(b.x, b.z, t);
-    b.g.position.y = h * 0.9 + (b.startGate || b.finish ? 0 : 0.2);
-    b.g.rotation.z = Math.sin(t * 1.3 + b.phase) * 0.08;
-    b.g.rotation.x = Math.cos(t * 1.1 + b.phase) * 0.06;
-  }
-  for (const c of chevrons) {
-    c.m.position.y = waveHeight(c.x, c.z, t) + 0.3 + Math.sin(t * 2 + c.phase) * 0.12;
-    c.m.material.opacity = 0.55 + 0.35 * Math.sin(t * 3 + c.phase);
-  }
-}
-
 let lastFrame = performance.now();
 function frame(now) {
   requestAnimationFrame(frame);
   let dt = (now - lastFrame) / 1000;
   lastFrame = now;
   if (!isFinite(dt) || dt < 0) dt = 0.016;
-  dt = Math.min(dt, 0.05);                 // clamp after tab switches
+  dt = Math.min(dt, 0.05);
   clock.t += dt;
-  readInput();
+  readPlayerInput();
 
-  if (state === "playing") {
-    const steps = Math.max(1, Math.ceil(dt / (1 / 120)));
-    const sdt = dt / steps;
-    for (let i = 0; i < steps; i++) physicsStep(sdt);
-    raceUpdate(dt);
-    // Wake and spray
+  if (state === "countdown" || state === "racing" || state === "finishing") {
+    if (state === "countdown") updateCountdown(dt);
+    else raceTick(dt);
+    // player wake and spray
     const spd = Math.abs(craft.fwd);
-    if (!craft.airborne && spd > 4) {
+    if (!craft.airborne && spd > 4 && (state === "racing" || state === "finishing")) {
       for (const sx of [-1, 1]) {
-        const [x, y, z] = craftPoint(sx * 0.3, 0.02, 1.0);
+        const [x, y, z] = craftPoint(craft, sx * 0.3, 0.02, 1.0);
         const back = Math.min(spd, 20) * 0.15;
         spawnP(x, y, z, sx * (0.8 + Math.random() * 1.0), 0.6 + Math.random() * 0.8, back * 0.2 + (Math.random() - 0.5), 1.0 + Math.random() * 0.6, 0.95, 0.98, 1.0);
       }
     }
     if (!craft.airborne && Math.abs(craft.yr) > 0.5 && spd > 8 && Math.random() < 0.8) {
-      const side = craft.yr > 0 ? 1 : -1;   // outside edge is opposite the turn
-      const [x, y, z] = craftPoint(-side * 0.5, 0.1, 0.2);
+      const side = craft.yr > 0 ? 1 : -1;
+      const [x, y, z] = craftPoint(craft, -side * 0.5, 0.1, 0.2);
       spawnP(x, y, z, -side * (4 + Math.random() * 3), 3 + Math.random() * 2, 0, 0.7, 0.8, 0.95, 0.98);
     }
-    if (input.throttle > 0.6 && spd < 22 && Math.random() < 0.7) {
-      const [x, y, z] = craftPoint((Math.random() - 0.5) * 0.4, 0.05, 1.5);
+    if (craft.throttle > 0.6 && spd < 22 && Math.random() < 0.7) {
+      const [x, y, z] = craftPoint(craft, (Math.random() - 0.5) * 0.4, 0.05, 1.5);
       spawnP(x, y, z, (Math.random() - 0.5) * 1.5, 1.2 + Math.random(), 2 + Math.random() * 2, 0.6, 0.85, 0.95, 1.0);
     }
-    if (craft.impactTimer > 0.7 && Math.random() < 0.1) burst(0, 0, 4, 3, 0.7);
+    if (craft.impactTimer > 0.7 && Math.random() < 0.1) burst(craft, 0, 0, 4, 3, 0.7);
   }
-  updateParticles(state === "playing" ? dt : 0);
+  if (craft) waterFocus = { x: craft.x, z: craft.z };
+  updateParticles(state === "racing" || state === "finishing" ? dt : 0);
   updateWater(clock.t);
   animateProps(clock.t);
 
-  // craft transform
-  craftGroup.position.set(craft.x, craft.y, craft.z);
-  craftGroup.rotation.set(craft.pitch, craft.h, craft.roll, "YXZ");
-  const accLean = clamp((input.throttle) * 0.09, -0.1, 0.12);
-  const turnLean = clamp(craft.yr * Math.max(0, craft.fwd) * 0.004, -0.35, 0.35);
-  upper.rotation.x += ((-accLean) - upper.rotation.x) * Math.min(1, 5 * dt);
-  upper.rotation.z += ((turnLean - craft.roll * 0.3) - upper.rotation.z) * Math.min(1, 6 * dt);
-  // jet ski reacts with hull in air; rider stays loose
-  if (craft.airborne) upper.rotation.x += (-0.12 - upper.rotation.x) * Math.min(1, 2 * dt);
-  nozzle.rotation.x = Math.PI / 2 + Math.sin(clock.t * 40) * (0.002 + input.throttle * 0.004);
-
-  // camera
-  if (state === "menu" || state === "ended" || state === "loading" || state === "settings" || state === "finished") {
-    const t = clock.t;
-    camera.position.set(Math.sin(t * 0.05) * 70, 9 + Math.sin(t * 0.2) * 1.2, -40 + Math.cos(t * 0.05) * 70);
-    camera.lookAt(0, 1.2, -30);
-    camera.fov = 58; camera.updateProjectionMatrix();
-  } else {
-    updateCamera(dt);
+  for (const b of bodies) {
+    b.group.position.set(b.x, b.y, b.z);
+    b.group.rotation.set(b.pitch, b.h, b.roll, "YXZ");
+    const accLean = clamp(b.throttle * 0.09, -0.1, 0.12);
+    const turnLean = clamp(b.yr * Math.max(0, b.fwd) * 0.004, -0.35, 0.35);
+    b.upper.rotation.x += ((-accLean) - b.upper.rotation.x) * Math.min(1, 5 * dt);
+    b.upper.rotation.z += ((turnLean - b.roll * 0.3) - b.upper.rotation.z) * Math.min(1, 6 * dt);
+    if (b.airborne) b.upper.rotation.x += (-0.12 - b.upper.rotation.x) * Math.min(1, 2 * dt);
+    b.nozzle.rotation.x = Math.PI / 2 + Math.sin(clock.t * 40 + b.num) * (0.002 + Math.max(0, b.throttle) * 0.004);
   }
 
-  // sun follows the craft for shadows
-  sun.position.set(craft.x + sunDir.x * 90, craft.y + sunDir.y * 90, craft.z + sunDir.z * 90);
-  sun.target.position.set(craft.x, craft.y, craft.z);
+  if (state === "countdown" || state === "racing" || state === "finishing" || state === "paused" || state === "restarting") {
+    updateCamera(dt);
+  } else if (craft) {
+    // menu / selection / results: orbit the grid
+    const t = clock.t;
+    const cx = craft.x, cz = craft.z;
+    camera.position.set(cx + Math.sin(t * 0.05) * 60, craft.y + 9 + Math.sin(t * 0.2) * 1.2, cz - 40 + Math.cos(t * 0.05) * 60);
+    camera.lookAt(cx, craft.y + 1.2, cz - 30);
+    camera.fov = 58; camera.updateProjectionMatrix();
+  }
+
+  sun.position.set(camera.position.x + sunDir.x * 90, 0 + sunDir.y * 90 + (craft ? craft.y : 0), camera.position.z + sunDir.z * 90);
+  sun.target.position.set(craft ? craft.x : 0, craft ? craft.y : 0, craft ? craft.z : 0);
   sun.target.updateMatrixWorld();
   sky.position.copy(camera.position);
 
-  readInput();
-  if (state === "playing") raceUpdate(0);
   updateAudio();
-  updateHUD(dt);
+  if (craft) updateHUD(dt);
   renderer.render(scene, camera);
 }
+
+/* Boot: build the grid behind the menu, then start the single render loop */
+applyQuality();
+setupRace("circuit", "medium");
+bodies.forEach((b) => (b.pos = 0));
 requestAnimationFrame(frame);
 
-// Debug/test handle (read-only use)
-window.__aquaRush = { craft, race, get state() { return state; }, input, settings, VEH, physicsStep, waveHeight, COURSE };
+// Test/debug handle: read state, plus simulate() which runs the race engine without rendering
+window.__aquaRush = {
+  get state() { return state; }, get raceState() { return RACE.state; }, RACE, get bodies() { return bodies; },
+  get craft() { return craft; }, COURSES, DIFF,
+  setupRace, startRace, restartRace, tick: (dt) => raceTick(dt), computeStandings, resetToGate, togglePause, toMenu, openSelect, input: held,
+  simulate(maxSec, dt = 1 / 60) {
+    // headless fast-forward: AI + physics + rules, no rendering. Starts the race and runs until results.
+    let t = 0;
+    RACE.autoPlayer = true;
+    setupRace(RACE.course ? RACE.course.id : "circuit", RACE.difficulty);
+    RACE.state = "racing"; state = "racing"; RACE.time = 0;
+    for (const b of bodies) b.lapStart = 0;
+    while (t < maxSec && RACE.state !== "results") {
+      if (RACE.state === "racing" || RACE.state === "finishing") raceTick(dt);
+      t += dt;
+    }
+    return { t, results: RACE.state === "results", order: bodies.slice().sort((a, b) => (a.finished && b.finished ? finalTime(a) - finalTime(b) : a.finished ? -1 : b.finished ? 1 : b.score - a.score)).map((b) => ({ name: b.name, finished: b.finished, time: b.finished ? finalTime(b) : null, laps: b.lapsDone, nextK: b.nextK, collisions: b.collisions, offCount: b.offCount, missed: b.missedCount, penalty: b.penalty, best: b.bestLap })) };
+  }
+};
 </script>
 </body>
 </html>
