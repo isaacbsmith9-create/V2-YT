@@ -144,6 +144,14 @@
   <div class="card xwide">
     <div class="kicker">RACE SELECTION</div><h2>CHOOSE YOUR COURSE</h2>
     <div class="courses" id="course-list"></div>
+    <div class="kicker">MODE</div>
+    <div class="diffs" id="mode-list">
+      <button class="btn" data-mode="race">RACE</button>
+      <button class="btn" data-mode="champ">CHAMPIONSHIP</button>
+      <button class="btn" data-mode="tt">TIME TRIAL</button>
+      <button class="btn" data-mode="free">FREE RIDE</button>
+    </div>
+    <div class="laps" id="select-note" style="margin:6px 0 12px;min-height:18px"></div>
     <div class="kicker">DIFFICULTY</div>
     <div class="diffs" id="diff-list">
       <button class="btn" data-diff="easy">EASY</button>
@@ -152,11 +160,20 @@
     </div>
     <div class="sel-actions">
       <button id="btn-select-back" class="btn">BACK</button>
+      <button id="btn-garage" class="btn">GARAGE</button>
       <button id="btn-select-go" class="btn primary">START RACE</button>
     </div>
   </div>
 </div>
 
+<div id="garage" class="screen dim hidden">
+  <div class="card xwide">
+    <div class="kicker">GARAGE</div><h2>JET SKI MODELS</h2>
+    <div class="laps" id="career-line" style="margin-bottom:12px"></div>
+    <div class="courses" id="garage-list"></div>
+    <div class="sel-actions"><button id="btn-garage-back" class="btn">BACK</button></div>
+  </div>
+</div>
 <div id="ended" class="screen dim hidden">
   <div class="card"><div class="kicker">SESSION ENDED</div><h2>See you on the water</h2>
     <button id="btn-return" class="btn primary">RETURN</button></div>
@@ -198,6 +215,7 @@
     </table>
     <div class="stats" id="res-stats"></div>
     <div class="laps" id="res-laps"></div>
+    <div class="laps" id="res-champ" style="margin-top:8px;color:var(--turq)"></div>
     <div class="res-actions">
       <button id="btn-race-again" class="btn primary">RACE AGAIN</button>
       <button id="btn-res-select" class="btn">SELECT COURSE</button>
@@ -266,9 +284,12 @@ const COURSES = [
     loop: true, laps: 3, width: 55, rating: 3, cps: loopPts(0, -250, 190, 150, 8), start: null },
   { id: "sprint", name: "BUOY SPRINT", subtitle: "Point-to-point · 6 buoys · open water · 1 lap",
     loop: false, laps: 1, width: 70, rating: 2, start: { x: 0, z: 0 },
-    cps: [{ x: 0, z: -160 }, { x: 110, z: -290 }, { x: -90, z: -420 }, { x: 60, z: -560 }, { x: -60, z: -690 }, { x: 0, z: -790 }] }
+    cps: [{ x: 0, z: -160 }, { x: 110, z: -290 }, { x: -90, z: -420 }, { x: 60, z: -560 }, { x: -60, z: -690 }, { x: 0, z: -790 }] },
+  { id: "reef", name: "SUNSET REEF", subtitle: "8-gate reef loop · 2 laps · golden-hour environment", env: "reef",
+    loop: true, laps: 2, width: 50, rating: 3, cps: loopPts(-60, 260, 170, 120, 8), start: null }
 ];
 for (const c of COURSES) {
+  c.env = c.env || "bay";
   c.N = c.cps.length;
   if (c.loop) c.start = c.cps[0];
   c.finishK = c.loop ? c.laps * c.N : c.N - 1;
@@ -298,6 +319,36 @@ const ROSTER = [
   { name: "KOA",     color: 0xff8fab, num: 99, lineOff: 0.1,  corner: 0.97, overtake: 0.9, style: "Balanced" }
 ];
 const PLAYER_COLOR = 0x13c9c0;
+// Phase 3: jet ski models (handling profiles) — unlocked by championship points
+const MODELS = {
+  vortex: { name: "VORTEX", desc: "Balanced all-rounder", color: 0x13c9c0, unlock: 0, maxSpeed: 29, accelForce: 14, accelCurve: 1.2, steerRateMax: 1.9, grip: 2.6 },
+  razor:  { name: "RAZOR", desc: "Top-end weapon, looser grip in corners", color: 0xff3b4e, unlock: 20, maxSpeed: 32, accelForce: 12, accelCurve: 1.15, steerRateMax: 1.7, grip: 2.1 },
+  torque: { name: "TORQUE", desc: "Explosive launch, planted through corners", color: 0xffd23f, unlock: 45, maxSpeed: 27, accelForce: 17, accelCurve: 1.3, steerRateMax: 2.1, grip: 3.0 }
+};
+// Phase 3: environments change sky, fog, sun, and water palette
+const ENVS = {
+  bay:  { top: 0x2b84c9, horizon: 0xd2f5ef, fog: 0xbfeee9, sun: 0xfff1d8, sunI: 2.7, deep: 0x05374f, turq: 0x1ab8b4, hemi: 0xd3f4ff, sunDir: [0.45, 0.62, -0.5] },
+  reef: { top: 0x2d2a6e, horizon: 0xffa86b, fog: 0xf0a27e, sun: 0xffc98a, sunI: 2.4, deep: 0x0b2a4a, turq: 0x2aa6a0, hemi: 0xffd9b8, sunDir: [0.85, 0.22, -0.35] }
+};
+const CHAMP = { rounds: ["sprint", "circuit", "reef"], round: 0, pts: {} };
+const POINTS_TABLE = [25, 18, 15, 12, 10, 8, 6, 4];
+const CAREER_KEY = "aquarush.career.v1";
+function loadCareer() {
+  const base = { points: 0, model: "vortex", tt: {}, wins: 0, races: 0 };
+  try { return { ...base, ...JSON.parse(localStorage.getItem(CAREER_KEY) || "{}") }; } catch (e) { return base; }
+}
+let career = loadCareer();
+function saveCareer() { try { localStorage.setItem(CAREER_KEY, JSON.stringify(career)); } catch (e) {} }
+function applyEnvironment(id) {
+  const E = ENVS[id] || ENVS.bay;
+  skyMat.uniforms.top.value.setHex(E.top);
+  skyMat.uniforms.horizon.value.setHex(E.horizon);
+  scene.fog.color.setHex(E.fog);
+  sun.color.setHex(E.sun); sun.intensity = E.sunI;
+  hemi.color.setHex(E.hemi);
+  cDeep.setHex(E.deep); cTurq.setHex(E.turq);
+  sunDir.set(...E.sunDir).normalize();
+}
 
 const ISLANDS = [
   { x: -260, z: -120, R: 70, H: 9 }, { x: 300, z: -200, R: 95, H: 11 }, { x: -300, z: -420, R: 80, H: 8 },
@@ -854,6 +905,7 @@ function makeBody(isPlayer, ai, color, num, name) {
   };
 }
 function physicsStep(c, dt, inp) {
+  const S = c.spec || VEH;
   let sh = Math.sin(c.h), ch = Math.cos(c.h);
   let fwd = -c.vx * sh - c.vz * ch;
   const grounded = !c.airborne;
@@ -861,7 +913,7 @@ function physicsStep(c, dt, inp) {
   const airMul = grounded ? 1 : 0.45;
 
   let acc = 0;
-  if (T > 0) acc += VEH.accelForce * T * Math.pow(Math.max(0, 1 - Math.max(fwd, 0) / VEH.maxSpeed), VEH.accelCurve) * airMul;
+  if (T > 0) acc += S.accelForce * T * Math.pow(Math.max(0, 1 - Math.max(fwd, 0) / S.maxSpeed), S.accelCurve) * airMul;
   else if (T < 0) {
     if (fwd > 1) acc -= VEH.brakeDecel * (-T) * (grounded ? 1 : 0.2);
     else acc -= VEH.reverseForce * (-T) * Math.max(0, 1 - Math.abs(fwd) / VEH.reverseMaxSpeed) * airMul;
@@ -872,7 +924,7 @@ function physicsStep(c, dt, inp) {
   const spd = Math.abs(fwd);
   const eff = Math.min(1, spd / 3) / (1 + spd / VEH.steerSpeedScale);
   const dir = fwd < -0.5 ? -1 : 1;
-  let yawT = inp.steer * VEH.steerRateMax * eff * dir * settings.steerSens;
+  let yawT = inp.steer * S.steerRateMax * eff * dir * settings.steerSens;
   if (!grounded) yawT *= VEH.airControl;
   c.yr += (yawT - c.yr) * Math.min(1, VEH.steerLerp * dt);
   c.h += c.yr * dt;
@@ -881,7 +933,7 @@ function physicsStep(c, dt, inp) {
   fwd = -c.vx * sh - c.vz * ch;
   let lat = c.vx * ch - c.vz * sh;
   fwd += acc * dt;
-  lat *= Math.exp(-(grounded ? VEH.grip : VEH.airGrip) * dt);
+  lat *= Math.exp(-(grounded ? S.grip : VEH.airGrip) * dt);
   c.vx = -sh * fwd + ch * lat;
   c.vz = -ch * fwd - sh * lat;
   c.fwd = fwd; c.lat = lat;
@@ -1166,8 +1218,7 @@ function raceTick(dt) {
   for (const b of bodies) {
     if (b.isPlayer && b.finished) { b.throttle = 0; b.steer = 0; }
     b.stuckTimer = b.stuckTimer || 0;
-    checkGates(b);
-    offCourseAndStuck(b, dt);
+    if (!RACE.free) { checkGates(b); offCourseAndStuck(b, dt); }
   }
   collisions(dt);
   computeStandings();
@@ -1220,21 +1271,26 @@ function placeGrid(C) {
   });
 }
 
-function setupRace(courseId, diff) {
+function setupRace(courseId, diff, opts = {}) {
   const C = courseById(courseId);
   RACE.course = C;
   RACE.difficulty = diff;
+  RACE.opts = opts;
+  RACE.free = !!opts.free;
+  applyEnvironment(C.env);
   for (const b of bodies) scene.remove(b.group);
   bodies = [];
   pairCool.clear();
-  craft = makeBody(true, null, PLAYER_COLOR, 7, "YOU");
+  const M = MODELS[career.model] || MODELS.vortex;
+  craft = makeBody(true, null, M.color, 7, "YOU");
   craft.isPlayer = true;
+  craft.spec = M;
   bodies.push(craft);
-  // roster racers
-  ROSTER.forEach((r) => bodies.push(makeBody(false, r, r.color, r.num, r.name)));
-  // player starts on grid slot 4 (middle of the field)
-  const order = [bodies[1], bodies[2], bodies[3], craft, bodies[4], bodies[5], bodies[6], bodies[7]];
-  bodies = order;
+  if (opts.ai !== false) {
+    ROSTER.forEach((r) => bodies.push(makeBody(false, r, r.color, r.num, r.name)));
+    // player starts on grid slot 4 (middle of the field)
+    bodies = [bodies[1], bodies[2], bodies[3], craft, bodies[4], bodies[5], bodies[6], bodies[7]];
+  }
   buildCourse(C);
   placeGrid(C);
   RACE.finishOrder = []; RACE.standings = bodies.slice();
@@ -1288,7 +1344,7 @@ function startDriving() {
 let state = "menu";
 let settingsReturn = "menu";
 const $ = (id) => document.getElementById(id);
-const screens = { loading: $("loading"), menu: $("menu"), select: $("select"), settings: $("settings"), pause: $("pause"), results: $("results"), ended: $("ended"), hud: $("hud") };
+const screens = { loading: $("loading"), menu: $("menu"), select: $("select"), settings: $("settings"), pause: $("pause"), results: $("results"), ended: $("ended"), hud: $("hud"), garage: $("garage") };
 function showOnly(name) {
   for (const k in screens) screens[k].classList.toggle("hidden", k !== name);
   if (name !== "hud") $("countdown").classList.add("hidden");
@@ -1300,10 +1356,15 @@ function openSelect() {
   renderSelect();
   showOnly("select");
 }
-let selCourse = "circuit", selDiff = "medium";
+let selCourse = "circuit", selDiff = "medium", selMode = "race";
+document.querySelectorAll("#mode-list .btn").forEach((b) => (b.onclick = () => { selMode = b.dataset.mode; renderSelect(); }));
 function renderSelect() {
   const list = $("course-list");
   list.innerHTML = "";
+  list.style.display = selMode === "champ" ? "none" : "grid";
+  document.querySelectorAll("#mode-list .btn").forEach((b) => b.classList.toggle("sel", b.dataset.mode === selMode));
+  $("btn-select-go").textContent = { race: "START RACE", champ: "START CHAMPIONSHIP", tt: "START TIME TRIAL", free: "START FREE RIDE" }[selMode];
+  $("select-note").textContent = selMode === "champ" ? "Championship: Buoy Sprint → Paradise Bay Circuit → Sunset Reef. Points: 25-18-15-12-10-8-6-4." : selMode === "tt" ? "Time trial: solo lap clock, no rivals. Best lap times are saved." : selMode === "free" ? "Free ride: no gates, no rivals, no penalties." : "Race: seven AI rivals on the selected course.";
   for (const C of COURSES) {
     const el = document.createElement("div");
     el.className = "course-card" + (C.id === selCourse ? " sel" : "");
@@ -1318,16 +1379,34 @@ function renderSelect() {
 document.querySelectorAll("#diff-list .btn").forEach((b) => (b.onclick = () => { selDiff = b.dataset.diff; renderSelect(); }));
 
 function startRace() {
-  setupRace(selCourse, selDiff);
+  if (selMode === "champ") { startChampionship(); return; }
+  RACE.mode = selMode;
+  setupRace(selCourse, selDiff, { ai: selMode === "race", free: selMode === "free" });
   $("fade").classList.remove("on");
   beginCountdown();
   state = "countdown";
+}
+function openGarage() { state = "garage"; renderGarage(); showOnly("garage"); }
+function renderGarage() {
+  const list = $("garage-list");
+  list.innerHTML = "";
+  for (const [id, M] of Object.entries(MODELS)) {
+    const locked = career.points < M.unlock;
+    const el = document.createElement("div");
+    el.className = "course-card" + (career.model === id ? " sel" : "") + (locked ? " locked" : "");
+    el.innerHTML = `<div class="kicker">${locked ? "LOCKED · " + M.unlock + " CHAMP PTS" : (career.model === id ? "EQUIPPED" : "UNLOCKED")}</div><h3>${M.name}</h3><p>${M.desc}</p>
+      <p style="margin-top:10px;opacity:.9">TOP SPEED ${M.maxSpeed} · ACCEL ${M.accelForce} · GRIP ${M.grip.toFixed(1)}</p>`;
+    el.style.opacity = locked ? "0.55" : "1";
+    el.onclick = () => { if (!locked) { career.model = id; saveCareer(); renderGarage(); } };
+    list.appendChild(el);
+  }
+  $("career-line").textContent = "CAREER · " + career.points + " CHAMPIONSHIP PTS · " + career.wins + " WINS · " + career.races + " RACES";
 }
 function restartRace() {
   state = "restarting";
   $("fade").classList.add("on");
   setTimeout(() => {
-    setupRace(RACE.course.id, RACE.difficulty);
+    setupRace(RACE.course.id, RACE.difficulty, RACE.opts);
     $("fade").classList.remove("on");
     beginCountdown();
     state = "countdown";
@@ -1351,6 +1430,43 @@ function toMenu() {
 function openSettings(from) { settingsReturn = from; state = "settings"; showOnly("settings"); }
 function closeSettings() { if (settingsReturn === "paused") { state = "paused"; showOnly("pause"); } else toMenu(); }
 
+function raceAgainLabel() {
+  if (RACE.mode === "champ") return CHAMP.round < CHAMP.rounds.length - 1 ? "NEXT ROUND (" + (CHAMP.round + 2) + "/" + CHAMP.rounds.length + ")" : "FINISH CHAMPIONSHIP";
+  if (RACE.mode === "tt") return "RETRY TIME TRIAL";
+  return "RACE AGAIN";
+}
+function careerAfterRace(order, me, myPos) {
+  if (RACE.mode === "champ") {
+    order.forEach((b, i) => { CHAMP.pts[b.name] = (CHAMP.pts[b.name] || 0) + (POINTS_TABLE[i] || 0); });
+    career.points += POINTS_TABLE[myPos - 1] || 0;
+  } else if (RACE.mode === "tt" && me.finished) {
+    const k = RACE.course.id, t = finalTime(me);
+    if (career.tt[k] == null || t < career.tt[k]) career.tt[k] = t;
+  }
+  if (RACE.mode === "race" || RACE.mode === "champ") { career.races++; if (myPos === 1) career.wins++; }
+  saveCareer();
+}
+function renderChampPanel() {
+  const el = $("res-champ");
+  if (RACE.mode !== "champ") { el.textContent = ""; return; }
+  const table = Object.entries(CHAMP.pts).sort((a, b) => b[1] - a[1]).map(([n, p], i) => (i + 1) + ". " + n + " " + p).join("   ·   ");
+  const done = CHAMP.round >= CHAMP.rounds.length - 1;
+  el.textContent = "CHAMPIONSHIP · ROUND " + (CHAMP.round + 1) + " / " + CHAMP.rounds.length + "   ·   " + table + (done ? "   ·   CHAMPION: " + Object.entries(CHAMP.pts).sort((a, b) => b[1] - a[1])[0][0] : "");
+}
+function startChampionship() { CHAMP.round = 0; CHAMP.pts = {}; ROSTER.forEach((r) => (CHAMP.pts[r.name] = 0)); CHAMP.pts.YOU = 0; launchRound(); }
+function launchRound() {
+  RACE.mode = "champ";
+  setupRace(CHAMP.rounds[CHAMP.round], selDiff, { ai: true });
+  beginCountdown();
+  state = "countdown";
+}
+function raceAgainOrNext() {
+  if (RACE.mode === "champ") {
+    if (CHAMP.round < CHAMP.rounds.length - 1) { CHAMP.round++; launchRound(); } else openSelect();
+    return;
+  }
+  restartRace();
+}
 function showResults() {
   const C = RACE.course;
   const order = bodies.slice().sort((a, b) => {
@@ -1380,6 +1496,9 @@ function showResults() {
   ];
   $("res-stats").innerHTML = stats.map(([k, v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`).join("");
   $("res-laps").textContent = "LAP TIMES · " + (me.lapTimes.length ? me.lapTimes.map((t, i) => `L${i + 1} ${fmtTime(t)}`).join("   ·   ") : "—");
+  careerAfterRace(order, me, myPos);
+  renderChampPanel();
+  $("btn-race-again").textContent = raceAgainLabel();
   showOnly("results");
 }
 
@@ -1390,13 +1509,15 @@ $("btn-exit").onclick = () => { state = "ended"; showOnly("ended"); };
 $("btn-return").onclick = () => toMenu();
 $("btn-select-back").onclick = () => toMenu();
 $("btn-select-go").onclick = () => startRace();
+$("btn-garage").onclick = () => openGarage();
+$("btn-garage-back").onclick = () => openSelect();
 $("btn-settings-back").onclick = () => closeSettings();
 $("btn-resume").onclick = () => togglePause();
 $("btn-restart").onclick = () => restartRace();
 $("btn-settings-p").onclick = () => openSettings("paused");
 $("btn-select-p").onclick = () => { RACE.state = "idle"; openSelect(); };
 $("btn-menu").onclick = () => toMenu();
-$("btn-race-again").onclick = () => restartRace();
+$("btn-race-again").onclick = () => raceAgainOrNext();
 $("btn-res-select").onclick = () => openSelect();
 $("btn-res-menu").onclick = () => toMenu();
 document.querySelectorAll(".btn").forEach((b) => b.addEventListener("mouseup", () => b.blur()));
@@ -1535,7 +1656,7 @@ function updateHUD(dt) {
 
   $("race-timer").textContent = fmtTime(RACE.time);
   const lap = Math.min(C.laps, craft.lapsDone + 1);
-  $("lap-line").textContent = C.loop ? `LAP ${lap} / ${C.laps}` : `GATE ${Math.min(craft.nextK, C.N)} / ${C.N}`;
+  if (RACE.free) $("lap-line").textContent = "FREE RIDE"; else $("lap-line").textContent = C.loop ? `LAP ${lap} / ${C.laps}` : `GATE ${Math.min(craft.nextK, C.N)} / ${C.N}`;
   const gb = $("gate-bar");
   if (gb.childElementCount !== C.N) { gb.innerHTML = ""; for (let i = 0; i < C.N; i++) gb.appendChild(document.createElement("i")); }
   const cur = C.loop ? craft.nextK % C.N : Math.min(craft.nextK, C.N - 1);
@@ -1685,12 +1806,12 @@ requestAnimationFrame(frame);
 window.__aquaRush = {
   get state() { return state; }, get raceState() { return RACE.state; }, RACE, get bodies() { return bodies; },
   get craft() { return craft; }, COURSES, DIFF,
-  setupRace, startRace, restartRace, tick: (dt) => raceTick(dt), computeStandings, resetToGate, togglePause, toMenu, openSelect, input: held,
+  setupRace, startRace, restartRace, tick: (dt) => raceTick(dt), computeStandings, resetToGate, startChampionship, launchRound, setRaceState: (v) => { state = v; RACE.state = v; }, raceAgainOrNext, careerAfterRace, get CHAMP() { return CHAMP; }, get career() { return career; }, MODELS, ENVS, openGarage, get selMode() { return selMode; }, set selMode(v) { selMode = v; }, startRace, togglePause, toMenu, openSelect, input: held,
   simulate(maxSec, dt = 1 / 60) {
     // headless fast-forward: AI + physics + rules, no rendering. Starts the race and runs until results.
     let t = 0;
     RACE.autoPlayer = true;
-    setupRace(RACE.course ? RACE.course.id : "circuit", RACE.difficulty);
+    setupRace(RACE.course ? RACE.course.id : "circuit", RACE.difficulty, RACE.opts || {});
     RACE.state = "racing"; state = "racing"; RACE.time = 0;
     for (const b of bodies) b.lapStart = 0;
     while (t < maxSec && RACE.state !== "results") {
