@@ -343,7 +343,7 @@ function applyEnvironment(id) {
   const E = ENVS[id] || ENVS.bay;
   skyMat.uniforms.top.value.setHex(E.top);
   skyMat.uniforms.horizon.value.setHex(E.horizon);
-  scene.fog.color.setHex(E.fog);
+  postMat.uniforms.uHaze.value.setHex(E.fog);
   sun.color.setHex(E.sun); sun.intensity = E.sunI;
   hemi.color.setHex(E.hemi);
   cDeep.setHex(E.deep); cTurq.setHex(E.turq);
@@ -358,10 +358,12 @@ const ISLANDS = [
 ];
 // Wave set: deterministic, shared by rendering AND physics.
 const WAVES = [
-  { dx: 0.92, dz: 0.39, A: 1.0, L: 70, S: 0.9 },
-  { dx: 0.55, dz: 0.83, A: 0.55, L: 34, S: 1.4 },
-  { dx: -0.32, dz: 0.95, A: 0.7, L: 24, S: 2.0 },
-  { dx: 0.98, dz: -0.2, A: 0.14, L: 9, S: 2.4 }
+  { dx: 0.92, dz: 0.39, A: 0.9, L: 70, Q: 0.35, S: 0.9 },
+  { dx: 0.55, dz: 0.83, A: 0.5, L: 38, Q: 0.4, S: 1.2 },
+  { dx: -0.32, dz: 0.95, A: 0.55, L: 26, Q: 0.45, S: 1.5 },
+  { dx: 0.98, dz: -0.2, A: 0.22, L: 14, Q: 0.5, S: 1.8 },
+  { dx: 0.2, dz: -0.98, A: 0.12, L: 9, Q: 0.5, S: 2.1 },
+  { dx: -0.8, dz: 0.6, A: 0.08, L: 6, Q: 0.5, S: 2.4 }
 ];
 for (const w of WAVES) { w.k = 2 * Math.PI / w.L; w.om = Math.sqrt(9.81 * w.k) * w.S; }
 const G = 9.81;
@@ -379,7 +381,9 @@ function saveSettings() { try { localStorage.setItem(KEY, JSON.stringify(setting
 /* ==================================================================
    WAVE FUNCTION (shared by render + physics)
    ================================================================== */
-let gradX = 0, gradZ = 0;
+let gradX = 0, gradZ = 0, dispX = 0, dispZ = 0;
+// Gerstner sea: six trochoidal waves. Height (waveFull/waveHeight) drives physics; gerstnerXZ
+// adds the horizontal orbit so rendered crests bunch and sharpen without changing buoyancy.
 function waveFull(x, z, t) {
   let h = 0, gx = 0, gz = 0;
   for (const w of WAVES) {
@@ -390,11 +394,21 @@ function waveFull(x, z, t) {
   gradX = gx; gradZ = gz;
   return h;
 }
+function gerstnerXZ(x, z, t) {
+  let ox = 0, oz = 0;
+  for (const w of WAVES) {
+    const ph = w.k * (w.dx * x + w.dz * z) - w.om * t;
+    const q = w.Q * w.A * Math.cos(ph);
+    ox += q * w.dx; oz += q * w.dz;
+  }
+  dispX = ox; dispZ = oz;
+}
 function waveHeight(x, z, t) {
   let h = 0;
   for (const w of WAVES) h += w.A * Math.sin(w.k * (w.dx * x + w.dz * z) - w.om * t);
   return h;
 }
+
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const wrapAng = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -412,14 +426,14 @@ try {
   throw e;
 }
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMapping = THREE.NoToneMapping;
 renderer.toneMappingExposure = 1.05;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 container.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(0xbfeee9, 260, 1500);
+scene.fog = null;   // aerial haze is applied in the post pass instead
 const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 3000);
 
 const sunDir = new THREE.Vector3(0.45, 0.62, -0.5).normalize();
@@ -432,6 +446,39 @@ sun.shadow.normalBias = 0.03;
 scene.add(sun, sun.target);
 const hemi = new THREE.HemisphereLight(0xd3f4ff, 0x1b6d8c, 1.15);
 scene.add(hemi);
+// HDR scene target (4x MSAA + depth) and the post pass: aerial haze from depth, ACES tone map, sRGB
+const sceneRT = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, depthBuffer: true });
+sceneRT.depthTexture = new THREE.DepthTexture(1, 1);
+sceneRT.depthTexture.type = THREE.UnsignedIntType;
+const postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+const postMat = new THREE.ShaderMaterial({
+  depthTest: false, depthWrite: false,
+  uniforms: {
+    tScene: { value: sceneRT.texture }, tDepth: { value: sceneRT.depthTexture },
+    uExposure: { value: 1.0 }, uHaze: { value: new THREE.Color(0xbfeee9) },
+    uNear: { value: 0.1 }, uFar: { value: 3000 }
+  },
+  vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }",
+  fragmentShader: `
+    uniform sampler2D tScene; uniform sampler2D tDepth; uniform float uExposure; uniform vec3 uHaze;
+    uniform float uNear; uniform float uFar; varying vec2 vUv;
+    vec3 aces(vec3 x){ return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
+    void main(){
+      vec3 col = texture2D(tScene, vUv).rgb;
+      float z = texture2D(tDepth, vUv).x;
+      if (z < 0.99999) {
+        float zn = z * 2.0 - 1.0;
+        float vz = (2.0 * uNear * uFar) / (uFar + uNear - zn * (uFar - uNear));
+        float T = exp(-vz * 0.00035);
+        col = col * T + uHaze * 0.35 * (1.0 - T);
+      }
+      col = aces(col * uExposure);
+      gl_FragColor = vec4(pow(col, vec3(1.0 / 2.2)), 1.0);
+    }`
+});
+const postScene = new THREE.Scene();
+postScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), postMat));
+
 
 const skyMat = new THREE.ShaderMaterial({
   side: THREE.BackSide, depthWrite: false, fog: false,
@@ -449,45 +496,158 @@ const skyMat = new THREE.ShaderMaterial({
 const sky = new THREE.Mesh(new THREE.SphereGeometry(2600, 32, 16), skyMat);
 scene.add(sky);
 
-{
-  const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, transparent: true, opacity: 0.92, emissive: 0x9fb8c0, emissiveIntensity: 0.12 });
-  const geo = new THREE.SphereGeometry(1, 12, 8);
-  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  for (let i = 0; i < 26; i++) {
-    const g = new THREE.Group();
-    const a = rnd() * Math.PI * 2, dist = 500 + rnd() * 1300;
-    g.position.set(Math.cos(a) * dist, 140 + rnd() * 90, Math.sin(a) * dist - 200);
-    const n = 4 + Math.floor(rnd() * 4);
-    for (let j = 0; j < n; j++) {
-      const m = new THREE.Mesh(geo, cloudMat);
-      m.position.set((j - n / 2) * 22 * rnd(), rnd() * 6, rnd() * 14 - 7);
-      m.scale.set(30 + rnd() * 26, 9 + rnd() * 5, 16 + rnd() * 10);
-      g.add(m);
+// Volumetric cumulus: each pixel raymarches a noise density inside a slab (y 170..360 m).
+const cloudMat = new THREE.ShaderMaterial({
+  side: THREE.BackSide, transparent: true, depthWrite: false, fog: false,
+  uniforms: { uTime: { value: 0 }, uCamY: { value: 10 }, uSun: { value: sunDir }, uQuality: { value: 1 } },
+  vertexShader: `varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: `
+    uniform float uTime; uniform float uCamY; uniform vec3 uSun; uniform float uQuality; varying vec3 vDir;
+    float hash3(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+    float vnoise3(vec3 x){
+      vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+      float a = mix(mix(hash3(i), hash3(i + vec3(1,0,0)), f.x), mix(hash3(i + vec3(0,1,0)), hash3(i + vec3(1,1,0)), f.x), f.y);
+      float b = mix(mix(hash3(i + vec3(0,0,1)), hash3(i + vec3(1,0,1)), f.x), mix(hash3(i + vec3(0,1,1)), hash3(i + vec3(1,1,1)), f.x), f.y);
+      return mix(a, b, f.z);
     }
-    scene.add(g);
-  }
-}
+    float fbm3(vec3 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++){ s += a * vnoise3(p); p = p * 2.03 + vec3(1.7, 9.2, 3.1); a *= 0.5; } return s; }
+    float density(vec3 p){
+      float hn = clamp((p.y - 170.0) / 190.0, 0.0, 1.0);
+      float shape = smoothstep(0.0, 0.18, hn) * smoothstep(1.0, 0.5, hn);
+      vec3 q = p * 0.0045 + vec3(uTime * 0.012, 0.0, uTime * 0.006);
+      return max(fbm3(q) - 0.5, 0.0) * shape * 3.4;
+    }
+    void main(){
+      vec3 dir = normalize(vDir);
+      if (dir.y < 0.02) discard;
+      vec3 ro = vec3(0.0, uCamY, 0.0);
+      float t0 = (170.0 - uCamY) / dir.y;
+      float t1 = min((360.0 - uCamY) / dir.y, 2400.0);
+      if (t0 > 2400.0 || t1 <= t0) discard;
+      int N = int(mix(14.0, 34.0, uQuality));
+      float dt = (t1 - t0) / float(N);
+      float T = 1.0; vec3 acc = vec3(0.0);
+      float sunDot = max(dot(dir, uSun), 0.0);
+      for (int i = 0; i < 34; i++){
+        if (i >= N) break;
+        vec3 p = ro + dir * (t0 + (float(i) + 0.5) * dt);
+        float d = density(p);
+        if (d > 0.001){
+          vec3 col = mix(vec3(0.62, 0.7, 0.8), vec3(1.0, 0.97, 0.9), clamp(0.3 + sunDot * 0.7, 0.0, 1.0));
+          col += vec3(1.0, 0.95, 0.8) * pow(sunDot, 8.0) * 0.5;
+          col *= 0.8 + 0.2 * (1.0 - (p.y - 170.0) / 190.0);
+          float absorb = exp(-d * dt * 0.04);
+          acc += T * (1.0 - absorb) * col;
+          T *= absorb;
+          if (T < 0.02) break;
+        }
+      }
+      float alpha = 1.0 - T;
+      gl_FragColor = vec4(acc / max(alpha, 0.001), alpha);
+    }`
+});
+const cloudMesh = new THREE.Mesh(new THREE.SphereGeometry(2500, 48, 24), cloudMat);
+cloudMesh.renderOrder = 2;
+scene.add(cloudMesh);
 
 /* ==================================================================
    OCEAN — CPU-displaced grid that follows the camera focus (snapped to cells)
    ================================================================== */
-const WATER_SIZE = 1400, WATER_SEG = 180, CELL = WATER_SIZE / WATER_SEG;
+const WATER_SIZE = 1400, WATER_SEG = 200, CELL = WATER_SIZE / WATER_SEG;
+const TIME_U = { value: 0 };
 const waterGeo = new THREE.PlaneGeometry(WATER_SIZE, WATER_SIZE, WATER_SEG, WATER_SEG);
 waterGeo.rotateX(-Math.PI / 2);
 const wPos = waterGeo.attributes.position, wNrm = waterGeo.attributes.normal;
 const wBaseX = new Float32Array(wPos.count), wBaseZ = new Float32Array(wPos.count);
 for (let i = 0; i < wPos.count; i++) { wBaseX[i] = wPos.getX(i); wBaseZ[i] = wPos.getZ(i); }
-const wCol = new Float32Array(wPos.count * 3);
-waterGeo.setAttribute("color", new THREE.BufferAttribute(wCol, 3));
+const wCol = new Float32Array(wPos.count * 4);
+waterGeo.setAttribute("color", new THREE.BufferAttribute(wCol, 4));
+const cDeep = new THREE.Color(0x05374f), cTurq = new THREE.Color(0x1ab8b4), cFoam = new THREE.Color(0xf2feff), cTmp = new THREE.Color();
+const cShallow = new THREE.Color(0x3fe0cc), cAbyss = new THREE.Color(0x03243a);
+let waterFocus = { x: 0, z: 0 };
+
+// Sea floor: sandbars, a winding deep channel, a gentle swell in the bottom. Static world geometry.
+function floorH(x, z) {
+  const bars = 3.6 * Math.max(0, Math.sin(x * 0.011 + 0.7) * Math.cos(z * 0.008 - 0.3))
+             + 2.2 * Math.max(0, Math.sin((x * 0.6 + z * 0.8) * 0.019 + 1.1));
+  const chX = 40 * Math.sin(z * 0.0065) - 40;
+  const channel = 5.5 * Math.exp(-Math.pow((x - chX) / 46, 2));
+  return -10.5 + bars - channel + 0.7 * Math.sin(x * 0.05 + z * 0.03);
+}
+const FLOOR_SIZE = 2600, FLOOR_SEG = 240;
+const floorGeo = new THREE.PlaneGeometry(FLOOR_SIZE, FLOOR_SIZE, FLOOR_SEG, FLOOR_SEG);
+floorGeo.rotateX(-Math.PI / 2);
+{
+  const p = floorGeo.attributes.position, cols = new Float32Array(p.count * 3);
+  const cSandLight = new THREE.Color(0xe8d6a8), cSandDeep = new THREE.Color(0x8fa7a0), c = new THREE.Color();
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), z = p.getZ(i), y = floorH(x, z);
+    p.setY(i, y);
+    c.copy(cSandLight).lerp(cSandDeep, clamp((-y - 4) / 12, 0, 1));
+    cols[i * 3] = c.r; cols[i * 3 + 1] = c.g; cols[i * 3 + 2] = c.b;
+  }
+  floorGeo.setAttribute("color", new THREE.BufferAttribute(cols, 3));
+  floorGeo.computeVertexNormals();
+}
+const floorMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
+floorMat.onBeforeCompile = (sh) => {
+  sh.uniforms.uTime = TIME_U;
+  sh.vertexShader = sh.vertexShader
+    .replace("#include <common>", "#include <common>\nvarying vec3 vWPosW;")
+    .replace("#include <begin_vertex>", "#include <begin_vertex>\nvWPosW = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+  sh.fragmentShader = sh.fragmentShader
+    .replace("#include <common>", `#include <common>
+varying vec3 vWPosW; uniform float uTime;
+float causticNet(vec2 p, float t){
+  vec2 q = p * 0.11;
+  float a = sin(q.x * 2.1 + sin(q.y * 1.7 + t * 0.9) * 2.2);
+  float b = sin(q.y * 2.3 + sin(q.x * 1.9 - t * 0.8) * 2.2);
+  return pow(1.0 - abs(a * b), 7.0);
+}`)
+    .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+float shallowK = exp(-max(-vWPosW.y, 0.0) * 0.07);
+totalEmissiveRadiance += vec3(0.55, 1.0, 0.92) * causticNet(vWPosW.xz, uTime) * 0.5 * shallowK;`);
+};
+const seabed = new THREE.Mesh(floorGeo, floorMat);
+seabed.receiveShadow = true;
+scene.add(seabed);
+
+// Shared water uniforms: planar reflection, foam map window
+const WU = {
+  tRefl: { value: null }, uRes: { value: new THREE.Vector2(1, 1) }, uUseRefl: { value: 1 },
+  tFoam: { value: null }, uFoamOrigin: { value: new THREE.Vector2() }
+};
 const waterMat = new THREE.MeshPhysicalMaterial({
-  vertexColors: true, roughness: 0.14, metalness: 0.0,
-  clearcoat: 0.9, clearcoatRoughness: 0.1, envMapIntensity: 0.6
+  vertexColors: true, transparent: true, roughness: 0.06, metalness: 0.0,
+  clearcoat: 1.0, clearcoatRoughness: 0.04, envMapIntensity: 0.6
 });
+waterMat.onBeforeCompile = (sh) => {
+  Object.assign(sh.uniforms, WU);
+  sh.vertexShader = sh.vertexShader
+    .replace("#include <common>", "#include <common>\nvarying vec3 vWPosW;")
+    .replace("#include <begin_vertex>", "#include <begin_vertex>\nvWPosW = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+  sh.fragmentShader = sh.fragmentShader
+    .replace("#include <common>", `#include <common>
+varying vec3 vWPosW;
+uniform sampler2D tRefl; uniform vec2 uRes; uniform float uUseRefl;
+uniform sampler2D tFoam; uniform vec2 uFoamOrigin;`)
+    .replace("#include <opaque_fragment>", `
+{
+  vec3 Vv = normalize(vViewPosition);
+  float NdV = clamp(dot(normal, Vv), 0.0, 1.0);
+  float fres = 0.02 + 0.98 * pow(1.0 - NdV, 5.0);
+  vec2 fuv = (vWPosW.xz - (uFoamOrigin - vec2(80.0))) / 160.0;
+  float fo = texture2D(tFoam, vec2(fuv.x, 1.0 - fuv.y)).r;
+  outgoingLight = mix(outgoingLight, vec3(0.94, 0.99, 1.0), clamp(fo, 0.0, 1.0) * 0.85);
+  vec2 suv = gl_FragCoord.xy / uRes + normal.xy * 0.03;
+  vec3 rc = texture2D(tRefl, suv).rgb;
+  outgoingLight = mix(outgoingLight, rc, clamp(fres * 1.15, 0.0, 0.92) * uUseRefl);
+}
+#include <opaque_fragment>`);
+};
 const water = new THREE.Mesh(waterGeo, waterMat);
 water.receiveShadow = true;
 scene.add(water);
-const cDeep = new THREE.Color(0x05374f), cTurq = new THREE.Color(0x1ab8b4), cFoam = new THREE.Color(0xf2feff), cTmp = new THREE.Color();
-let waterFocus = { x: 0, z: 0 };
 
 function updateWater(t) {
   const ox = Math.round(waterFocus.x / CELL) * CELL, oz = Math.round(waterFocus.z / CELL) * CELL;
@@ -495,27 +655,112 @@ function updateWater(t) {
   for (let i = 0; i < wPos.count; i++) {
     const x = wBaseX[i] + ox, z = wBaseZ[i] + oz;
     const h = waveFull(x, z, t);
-    wPos.setY(i, h);
+    gerstnerXZ(x, z, t);
+    wPos.setXYZ(i, wBaseX[i] + dispX, h, wBaseZ[i] + dispZ);
     const nx = -gradX, nz = -gradZ, inv = 1 / Math.hypot(nx, 1, nz);
     wNrm.setXYZ(i, nx * inv, inv, nz * inv);
     const slope = inv;
-    cTmp.copy(cDeep).lerp(cTurq, clamp((slope - 0.72) / 0.28, 0, 1) * 0.85 + clamp(h * 0.12 + 0.2, 0, 0.25));
+    // depth absorption: water over sand reads shallow and clear; over the channel it goes dark
+    const depth = Math.max(0, h - floorH(x, z));
+    const absorb = 1 - Math.exp(-depth * 0.16);
+    cTmp.copy(cShallow).lerp(cAbyss, absorb);
+    cTmp.lerp(cTurq, clamp((slope - 0.72) / 0.28, 0, 1) * 0.3);
     cTmp.lerp(cFoam, clamp((0.8 - slope) / 0.14, 0, 1) * 0.9);
-    wCol[i * 3] = cTmp.r; wCol[i * 3 + 1] = cTmp.g; wCol[i * 3 + 2] = cTmp.b;
+    wCol[i * 4] = cTmp.r; wCol[i * 4 + 1] = cTmp.g; wCol[i * 4 + 2] = cTmp.b;
+    wCol[i * 4 + 3] = 0.5 + 0.5 * absorb;
   }
   wPos.needsUpdate = true; wNrm.needsUpdate = true;
   waterGeo.attributes.color.needsUpdate = true;
   waterGeo.computeBoundingSphere();
 }
 
+// Wake foam map: a 160 m top-down window that follows the craft and fades out
+const FOAM_PX = 256, FOAM_M = 160;
+const foamCanvas = document.createElement("canvas"); foamCanvas.width = foamCanvas.height = FOAM_PX;
+const foamCtx = foamCanvas.getContext("2d");
+const foamTmp = document.createElement("canvas"); foamTmp.width = foamTmp.height = FOAM_PX;
+const foamTmpCtx = foamTmp.getContext("2d");
+const foamTex = new THREE.CanvasTexture(foamCanvas);
+WU.tFoam.value = foamTex;
+const foamO = { x: 0, z: 0, ready: false };
+function stampFoam(x, z, r, a) {
+  const k = FOAM_PX / FOAM_M;
+  const px = (x - (foamO.x - FOAM_M / 2)) * k, py = (z - (foamO.z - FOAM_M / 2)) * k;
+  const g = foamCtx.createRadialGradient(px, py, 0, px, py, r * k);
+  g.addColorStop(0, `rgba(255,255,255,${a})`); g.addColorStop(1, "rgba(255,255,255,0)");
+  foamCtx.fillStyle = g; foamCtx.beginPath(); foamCtx.arc(px, py, r * k, 0, Math.PI * 2); foamCtx.fill();
+}
+function updateFoam() {
+  if (!craft) return;
+  const k = FOAM_PX / FOAM_M;
+  const ox = Math.round(craft.x), oz = Math.round(craft.z);
+  if (!foamO.ready) { foamO.x = ox; foamO.z = oz; foamO.ready = true; }
+  const dx = ox - foamO.x, dz = oz - foamO.z;
+  if (dx || dz) {
+    foamTmpCtx.clearRect(0, 0, FOAM_PX, FOAM_PX); foamTmpCtx.drawImage(foamCanvas, 0, 0);
+    foamCtx.clearRect(0, 0, FOAM_PX, FOAM_PX); foamCtx.drawImage(foamTmp, -dx * k, -dz * k);
+    foamO.x = ox; foamO.z = oz;
+  }
+  foamCtx.globalCompositeOperation = "destination-out";
+  foamCtx.fillStyle = "rgba(0,0,0,0.05)"; foamCtx.fillRect(0, 0, FOAM_PX, FOAM_PX);
+  foamCtx.globalCompositeOperation = "source-over";
+  if (!craft.airborne && Math.abs(craft.fwd) > 2.5) {
+    const spd = Math.min(Math.abs(craft.fwd), 25);
+    for (const sx of [-0.35, 0.35]) { const p = craftPoint(craft, sx, 0, 1.2); stampFoam(p[0], p[2], 0.7 + spd * 0.04, 0.55); }
+    const c = craftPoint(craft, 0, 0, 0.2); stampFoam(c[0], c[2], 1.0, 0.25);
+  }
+  foamTex.needsUpdate = true;
+  WU.uFoamOrigin.value.set(foamO.x, foamO.z);
+}
+
+// Planar reflection: the scene above the water, rendered from a mirrored camera at half resolution
+const reflRT = new THREE.WebGLRenderTarget(256, 256, { depthBuffer: true });
+WU.tRefl.value = reflRT.texture;
+const reflCam = new THREE.PerspectiveCamera(60, 1, 0.1, 3000);
+const reflPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+const _rv = new THREE.Vector2(), _rdir = new THREE.Vector3(), _rtgt = new THREE.Vector3();
+function renderReflection() {
+  reflCam.fov = camera.fov; reflCam.aspect = camera.aspect; reflCam.near = camera.near; reflCam.far = camera.far;
+  reflCam.updateProjectionMatrix();
+  camera.getWorldDirection(_rdir);
+  reflCam.position.set(camera.position.x, -camera.position.y, camera.position.z);
+  _rtgt.copy(camera.position).addScaledVector(_rdir, 100); _rtgt.y = -_rtgt.y;
+  reflCam.up.set(0, -1, 0);
+  reflCam.lookAt(_rtgt);
+  sky.position.copy(reflCam.position);
+  cloudMesh.visible = false; water.visible = false;
+  renderer.clippingPlanes = [reflPlane];
+  renderer.setRenderTarget(reflRT);
+  renderer.clear();
+  renderer.render(scene, reflCam);
+  renderer.setRenderTarget(null);
+  renderer.clippingPlanes = [];
+  cloudMesh.visible = true; water.visible = true;
+}
+
+// Frame pipeline: reflection -> HDR scene -> post (aerial haze, ACES, sRGB)
+function renderFrame() {
+  TIME_U.value = clock.t;
+  cloudMat.uniforms.uTime.value = clock.t;
+  cloudMat.uniforms.uCamY.value = camera.position.y;
+  cloudMat.uniforms.uQuality.value = settings.quality === "low" ? 0 : 1;
+  cloudMesh.position.copy(camera.position);
+  sky.position.copy(camera.position);
+  updateFoam();
+  const useRefl = settings.quality !== "low";
+  WU.uUseRefl.value = useRefl ? 1 : 0;
+  renderer.getDrawingBufferSize(_rv);
+  WU.uRes.value.copy(_rv);
+  if (useRefl) renderReflection();
+  renderer.setRenderTarget(sceneRT);
+  renderer.render(scene, camera);
+  renderer.setRenderTarget(null);
+  renderer.render(postScene, postCam);
+}
+
 /* ==================================================================
    ISLANDS, PALMS, ROCKS (static Paradise Bay scenery)
    ================================================================== */
-function islandH(dx, dz, R, H) {
-  const d = Math.hypot(dx, dz) / R;
-  const n = 0.12 * H * (Math.sin(dx * 0.09 + 1.3) * Math.cos(dz * 0.11 - 0.4) + 0.5 * Math.sin((dx + dz) * 0.23));
-  return H * (1 - smooth(0.25, 1.0, d)) - 1.2 + n * (1 - 0.6 * d) - 4 * smooth(0.98, 1.3, d);
-}
 const palmLeafGeo = (() => {
   const s = new THREE.Shape();
   s.moveTo(0, 0); s.quadraticCurveTo(1.6, 0.8, 4.2, 0); s.quadraticCurveTo(1.6, -0.8, 0, 0);
@@ -526,51 +771,96 @@ const trunkMat = new THREE.MeshStandardMaterial({ color: 0x7a5530, roughness: 0.
 const rockMat = new THREE.MeshStandardMaterial({ color: 0x66707a, roughness: 0.95, flatShading: true });
 const palmGeo = new THREE.CylinderGeometry(0.2, 0.36, 9, 7);
 let rs = 3; const rand = () => (rs = (rs * 16807) % 2147483647) / 2147483647;
-
-function makePalm(x, y, z, scale) {
-  const g = new THREE.Group();
-  const trunk = new THREE.Mesh(palmGeo, trunkMat);
-  trunk.position.y = 4.5; trunk.rotation.z = (rand() - 0.5) * 0.25; trunk.castShadow = true;
-  g.add(trunk);
-  const top = new THREE.Vector3(0, 9, 0);
-  for (let i = 0; i < 7; i++) {
-    const leaf = new THREE.Mesh(palmLeafGeo, leafMat);
-    leaf.position.copy(top);
-    leaf.rotation.set(0.3 + rand() * 0.4, (i / 7) * Math.PI * 2 + rand() * 0.3, 0);
-    leaf.rotation.order = "YXZ";
-    leaf.castShadow = true;
-    g.add(leaf);
-  }
-  g.position.set(x, y, z);
-  g.scale.setScalar(scale);
-  scene.add(g);
+const vhash = (x, z) => { const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return s - Math.floor(s); };
+function vnoise(x, z) {
+  const ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz;
+  const u = fx * fx * (3 - 2 * fx), v = fz * fz * (3 - 2 * fz);
+  const a = vhash(ix, iz), b = vhash(ix + 1, iz), c = vhash(ix, iz + 1), d = vhash(ix + 1, iz + 1);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
 }
+function fbm2(x, z) { let s = 0, a = 0.5, f = 1; for (let i = 0; i < 4; i++) { s += a * vnoise(x * f, z * f); f *= 2.03; a *= 0.5; } return s; }
+// Limestone island: a flat-topped plateau with steep, terraced walls. Domain warping makes the
+// coast and cliff faces irregular instead of the smooth cone the first version used.
+function islandH(dx, dz, R, H) {
+  const u = dx / R * 2.1, v = dz / R * 2.1;
+  const wx = dx + R * 0.32 * (fbm2(u + 3.7, v) - 0.5);
+  const wz = dz + R * 0.32 * (fbm2(u, v + 5.2) - 0.5);
+  const d = Math.hypot(wx, wz) / R;
+  let h = H * smooth(1.02, 0.68, d);
+  const step = H / 4;
+  h = h * 0.65 + Math.floor(h / step) * step * 0.35;
+  h += H * 0.1 * (fbm2(dx * 0.07, dz * 0.07) - 0.5) * smooth(0.25, 0.85, d);
+  return h - 1.2 - 4 * smooth(0.98, 1.3, d);
+}
+function islandSlope(dx, dz, R, H) {
+  const e = 1.5;
+  const gx = (islandH(dx + e, dz, R, H) - islandH(dx - e, dz, R, H)) / (2 * e);
+  const gz = (islandH(dx, dz + e, R, H) - islandH(dx, dz - e, R, H)) / (2 * e);
+  return Math.hypot(gx, gz);
+}
+const palmLeaves = [];   // leaf matrices, drawn as one InstancedMesh
+const bushList = [];     // jungle clumps, drawn as one InstancedMesh
+const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _m = new THREE.Matrix4();
+const _up = new THREE.Vector3(0, 1, 0);
+function addPalm(x, y, z, scale) {
+  const trunk = new THREE.Mesh(palmGeo, trunkMat);
+  trunk.position.set(x, y + 4.5 * scale, z);
+  trunk.scale.setScalar(scale);
+  trunk.rotation.z = (rand() - 0.5) * 0.25;
+  trunk.castShadow = true; scene.add(trunk);
+  for (let i = 0; i < 7; i++) {
+    _e.set(0.3 + rand() * 0.4, (i / 7) * Math.PI * 2 + rand() * 0.3, 0, "YXZ");
+    _q.setFromEuler(_e);
+    _p.set(x, y + 9 * scale, z); _s.setScalar(scale);
+    palmLeaves.push(new THREE.Matrix4().compose(_p.clone(), _q.clone(), _s.clone()));
+  }
+}
+const bushGeo = new THREE.IcosahedronGeometry(1, 1);
+const bushMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, flatShading: true });
 for (const isl of ISLANDS) {
-  const size = isl.R * 2;
-  const geo = new THREE.PlaneGeometry(size, size, 72, 72);
+  const size = isl.R * 2, SEG = 110;
+  const geo = new THREE.PlaneGeometry(size, size, SEG, SEG);
   geo.rotateX(-Math.PI / 2);
   const p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) p.setY(i, islandH(p.getX(i), p.getZ(i), isl.R, isl.H));
+  geo.computeVertexNormals();
+  const nrm = geo.attributes.normal;
   const cols = new Float32Array(p.count * 3);
-  const cSand = new THREE.Color(0xe9d6a4), cJungle = new THREE.Color(0x3f7f3c), cDark = new THREE.Color(0x2b5e32), cRock = new THREE.Color(0x7d7468);
+  const cSand = new THREE.Color(0xe9d6a4), cLime = new THREE.Color(0xd8ccae), cLimeDark = new THREE.Color(0x9f947c);
+  const cJungle = new THREE.Color(0x3f7f3c), cJungleDark = new THREE.Color(0x2b5e32), c = new THREE.Color(), jg = new THREE.Color();
   for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), z = p.getZ(i);
-    const y = islandH(x, z, isl.R, isl.H);
-    p.setY(i, y);
-    const c = y < 1.1 ? cSand : y < isl.H * 0.55 ? cJungle : y < isl.H * 0.85 ? cDark : cRock;
+    const x = p.getX(i), y = p.getY(i), ny = nrm.getY(i);
+    const v = vhash(x * 0.37, p.getZ(i) * 0.37);
+    c.copy(cLime).lerp(cLimeDark, v * 0.5 * (1 - ny));
+    jg.copy(cJungle).lerp(cJungleDark, v * 0.6);
+    c.lerp(jg, smooth(0.8, 0.93, ny) * smooth(isl.H * 0.3, isl.H * 0.6, y));
+    c.lerp(cSand, 1 - smooth(0.9, 1.4, y));
     cols[i * 3] = c.r; cols[i * 3 + 1] = c.g; cols[i * 3 + 2] = c.b;
   }
   geo.setAttribute("color", new THREE.BufferAttribute(cols, 3));
-  geo.computeVertexNormals();
-  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }));
+  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, flatShading: true }));
   mesh.position.set(isl.x, 0, isl.z);
   mesh.receiveShadow = true; mesh.castShadow = true;
   scene.add(mesh);
+  // palms on the beach: low, flat ground at the foot of the walls
   let placed = 0;
-  for (let tries = 0; tries < 200 && placed < 6; tries++) {
-    const a = rand() * Math.PI * 2, d = (0.15 + rand() * 0.45) * isl.R;
+  for (let tries = 0; tries < 500 && placed < 6; tries++) {
+    const a = rand() * Math.PI * 2, d = (0.8 + rand() * 0.22) * isl.R;
     const dx = Math.cos(a) * d, dz = Math.sin(a) * d;
     const y = islandH(dx, dz, isl.R, isl.H);
-    if (y > 2.2) { makePalm(isl.x + dx, y, isl.z + dz, 0.9 + rand() * 0.35); placed++; }
+    if (y > 0.9 && y < 3.2 && islandSlope(dx, dz, isl.R, isl.H) < 0.5) { addPalm(isl.x + dx, y, isl.z + dz, 0.9 + rand() * 0.35); placed++; }
+  }
+  // jungle clumps on the plateau and the ledges
+  let placedB = 0;
+  for (let tries = 0; tries < 1200 && placedB < 60; tries++) {
+    const a = rand() * Math.PI * 2, d = (0.05 + rand() * 0.75) * isl.R;
+    const dx = Math.cos(a) * d, dz = Math.sin(a) * d;
+    const y = islandH(dx, dz, isl.R, isl.H);
+    if (y > isl.H * 0.35 && islandSlope(dx, dz, isl.R, isl.H) < 0.6) {
+      const c2 = new THREE.Color().setHSL(0.3 + rand() * 0.06, 0.45, 0.2 + rand() * 0.1);
+      bushList.push({ x: isl.x + dx, y: y + 0.3, z: isl.z + dz, sx: 2.2 + rand() * 1.8, sy: 1.3 + rand() * 0.8, ry: rand() * Math.PI * 2, c: c2 });
+      placedB++;
+    }
   }
   for (let i = 0; i < 6; i++) {
     const a = rand() * Math.PI * 2, d = isl.R * (0.95 + rand() * 0.12);
@@ -579,6 +869,24 @@ for (const isl of ISLANDS) {
     r.rotation.set(rand() * 3, rand() * 3, rand() * 3);
     r.castShadow = true; scene.add(r);
   }
+}
+// One draw call each for all palm fronds and all jungle clumps
+if (palmLeaves.length) {
+  const leafInst = new THREE.InstancedMesh(palmLeafGeo, leafMat, palmLeaves.length);
+  palmLeaves.forEach((m, i) => leafInst.setMatrixAt(i, m));
+  leafInst.castShadow = true; leafInst.instanceMatrix.needsUpdate = true;
+  scene.add(leafInst);
+}
+if (bushList.length) {
+  const bushInst = new THREE.InstancedMesh(bushGeo, bushMat, bushList.length);
+  bushList.forEach((b, i) => {
+    _p.set(b.x, b.y, b.z); _q.setFromAxisAngle(_up, b.ry); _s.set(b.sx, b.sy, b.sx);
+    _m.compose(_p, _q, _s); bushInst.setMatrixAt(i, _m); bushInst.setColorAt(i, b.c);
+  });
+  bushInst.castShadow = true; bushInst.receiveShadow = true;
+  bushInst.instanceMatrix.needsUpdate = true;
+  if (bushInst.instanceColor) bushInst.instanceColor.needsUpdate = true;
+  scene.add(bushInst);
 }
 
 /* ==================================================================
@@ -706,7 +1014,7 @@ function animateProps(t) {
    JET SKI MODEL — one builder used for the player and all AI racers
    ================================================================== */
 function mat(color, o = {}) { return new THREE.MeshPhysicalMaterial({ color, roughness: 0.3, clearcoat: 0.8, clearcoatRoughness: 0.12, ...o }); }
-const matHull = mat(0xf2f7fb);
+const matHull = mat(0xf2f7fb, { side: THREE.DoubleSide });
 const matNavy = mat(0x0b2545, { roughness: 0.4 });
 const matDark = new THREE.MeshStandardMaterial({ color: 0x14181e, roughness: 0.6 });
 const matChrome = new THREE.MeshStandardMaterial({ color: 0xc4ced6, metalness: 0.7, roughness: 0.28 });
@@ -750,8 +1058,52 @@ function outlineShape(sx = 1, sy = 1, dy = 0) {
   s.closePath();
   return s;
 }
-const hullGeo = new THREE.ExtrudeGeometry(outlineShape(), { depth: 0.32, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.07, bevelSegments: 3, curveSegments: 4 });
-hullGeo.rotateX(-Math.PI / 2);
+// Offshore racing hull, sculpted in code: V-deadrise, sharp chine, bow rise, flared bow.
+// Bow is at -z, stern at +z (matches the nozzle and rider). Faceted for a hard-surface look.
+function makeHullGeo() {
+  const prof = [[-1.55, 0], [-1.3, 0.25], [-0.7, 0.45], [0, 0.52], [0.8, 0.5], [1.2, 0.42], [1.32, 0.2], [1.34, 0.04]];
+  const halfW = (z) => {
+    for (let i = 0; i < prof.length - 1; i++) {
+      const [z0, w0] = prof[i], [z1, w1] = prof[i + 1];
+      if (z <= z1) { const t = (z - z0) / (z1 - z0); return w0 + (w1 - w0) * (t * t * (3 - 2 * t)); }
+    }
+    return prof[prof.length - 1][1];
+  };
+  const N = 48, M = 12, pos = [], idx = [];
+  for (let i = 0; i <= N; i++) {
+    const z = -1.55 + 2.89 * i / N, w = halfW(z);
+    const bowRise = 0.2 * Math.pow(clamp((-z - 0.5) / 1.05, 0, 1), 1.6);
+    const yKeel = 0.02 + bowRise * 0.35, yTop = 0.31 + bowRise;
+    for (let j = 0; j <= M; j++) {
+      const u = -1 + 2 * j / M;
+      pos.push(w * u, yKeel + (yTop - yKeel) * Math.pow(Math.abs(u), 1.35), z);
+    }
+  }
+  for (let i = 0; i < N; i++) for (let j = 0; j < M; j++) {
+    const a = i * (M + 1) + j, b = a + 1, c = a + (M + 1), d = c + 1;
+    idx.push(a, c, b, b, c, d);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  const ng = g.toNonIndexed();
+  // make every triangle face outward from the hull's centre line, then shade flat
+  const P = ng.attributes.position, A = P.array;
+  for (let t = 0; t < P.count; t += 3) {
+    const ax = A[t * 3], ay = A[t * 3 + 1], az = A[t * 3 + 2];
+    const bx = A[t * 3 + 3], by = A[t * 3 + 4], bz = A[t * 3 + 5];
+    const cx = A[t * 3 + 6], cy = A[t * 3 + 7], cz = A[t * 3 + 8];
+    const nx = (by - ay) * (cz - az) - (bz - az) * (cy - ay), ny = (bz - az) * (cx - ax) - (bx - ax) * (cz - az), nz = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+    const mx = (ax + bx + cx) / 3, my = (ay + by + cy) / 3, mz = (az + bz + cz) / 3;
+    if (nx * mx + ny * (my - 0.15) + nz * mz < 0) {
+      for (let k = 0; k < 3; k++) { const s = A[(t + 1) * 3 + k]; A[(t + 1) * 3 + k] = A[(t + 2) * 3 + k]; A[(t + 2) * 3 + k] = s; }
+    }
+  }
+  ng.computeVertexNormals();
+  return ng;
+}
+
+const hullGeo = makeHullGeo();
 const deckGeo = new THREE.ExtrudeGeometry(outlineShape(0.74, 0.78, 0.05), { depth: 0.1, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.03, bevelSegments: 2, curveSegments: 4 });
 deckGeo.rotateX(-Math.PI / 2);
 const nozzleGeo = new THREE.CylinderGeometry(0.2, 0.26, 0.6, 18);
@@ -818,49 +1170,68 @@ function buildJetSki(accent, num) {
    PARTICLES (pooled) — wake foam, spray, landing bursts
    ================================================================== */
 const MAXP = 900;
-const pPos = new Float32Array(MAXP * 3), pCol = new Float32Array(MAXP * 3), pBase = new Float32Array(MAXP * 3);
-const pVel = new Float32Array(MAXP * 3), pLife = new Float32Array(MAXP), pMax = new Float32Array(MAXP);
-for (let i = 0; i < MAXP; i++) pPos[i * 3 + 1] = -1000;
-const pGeo = new THREE.BufferGeometry();
-pGeo.setAttribute("position", new THREE.BufferAttribute(pPos, 3));
-pGeo.setAttribute("color", new THREE.BufferAttribute(pCol, 3));
-const softTex = (() => {
-  const c = document.createElement("canvas"); c.width = c.height = 64;
-  const x = c.getContext("2d");
-  const g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
-  g.addColorStop(0, "rgba(255,255,255,1)"); g.addColorStop(0.45, "rgba(255,255,255,0.55)"); g.addColorStop(1, "rgba(255,255,255,0)");
-  x.fillStyle = g; x.fillRect(0, 0, 64, 64);
-  return new THREE.CanvasTexture(c);
-})();
-const pMat = new THREE.PointsMaterial({ size: 0.55, map: softTex, vertexColors: true, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true });
-const particles = new THREE.Points(pGeo, pMat);
+const pOrigin = new Float32Array(MAXP * 3), pVel = new Float32Array(MAXP * 3), pCol = new Float32Array(MAXP * 3);
+const pSpawn = new Float32Array(MAXP).fill(-1e6), pLife = new Float32Array(MAXP), pSize = new Float32Array(MAXP).fill(0.55);
+// GPU-instanced spray: each particle is one billboard; position, drag, gravity and fade are evaluated in the vertex shader
+const pBase = new THREE.PlaneGeometry(1, 1);
+const pGeo = new THREE.InstancedBufferGeometry();
+pGeo.index = pBase.index;
+pGeo.setAttribute("position", pBase.attributes.position);
+pGeo.setAttribute("uv", pBase.attributes.uv);
+const pAttr = {
+  aOrigin: new THREE.InstancedBufferAttribute(pOrigin, 3),
+  aVel: new THREE.InstancedBufferAttribute(pVel, 3),
+  aSpawn: new THREE.InstancedBufferAttribute(pSpawn, 1),
+  aLife: new THREE.InstancedBufferAttribute(pLife, 1),
+  aCol: new THREE.InstancedBufferAttribute(pCol, 3),
+  aSize: new THREE.InstancedBufferAttribute(pSize, 1)
+};
+for (const k in pAttr) { pAttr[k].setUsage(THREE.DynamicDrawUsage); pGeo.setAttribute(k, pAttr[k]); }
+pGeo.instanceCount = MAXP;
+const pMat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  uniforms: { uTime: { value: 0 } },
+  vertexShader: `
+    attribute vec3 aOrigin; attribute vec3 aVel; attribute float aSpawn; attribute float aLife;
+    attribute vec3 aCol; attribute float aSize; uniform float uTime;
+    varying vec3 vCol; varying float vA; varying vec2 vUv;
+    void main(){
+      float age = uTime - aSpawn;
+      float alive = step(0.0, age) * step(age, aLife);
+      float k = 1.6;
+      vec3 disp = aVel * (1.0 - exp(-k * age)) / k + vec3(0.0, -3.0 * age * age, 0.0);
+      vec4 mv = modelViewMatrix * vec4(aOrigin + disp, 1.0);
+      mv.xy += position.xy * aSize * (1.0 + 0.8 * clamp(age, 0.0, 1.0)) * alive;
+      gl_Position = projectionMatrix * mv;
+      vA = alive * clamp(1.0 - age / max(aLife, 0.001), 0.0, 1.0);
+      vCol = aCol; vUv = uv;
+    }`,
+  fragmentShader: `
+    varying vec3 vCol; varying float vA; varying vec2 vUv;
+    void main(){
+      float a = smoothstep(1.0, 0.0, length(vUv - 0.5) * 2.0) * vA;
+      if (a < 0.003) discard;
+      gl_FragColor = vec4(vCol * a, 1.0);
+    }`
+});
+const particles = new THREE.Mesh(pGeo, pMat);
 particles.frustumCulled = false;
 scene.add(particles);
-let pHead = 0;
+let pHead = 0, simT = 0;
 function spawnP(x, y, z, vx, vy, vz, life, r, g, b) {
   const i = pHead; pHead = (pHead + 1) % MAXP;
-  pPos[i * 3] = x; pPos[i * 3 + 1] = y; pPos[i * 3 + 2] = z;
+  pOrigin[i * 3] = x; pOrigin[i * 3 + 1] = y; pOrigin[i * 3 + 2] = z;
   pVel[i * 3] = vx; pVel[i * 3 + 1] = vy; pVel[i * 3 + 2] = vz;
-  pBase[i * 3] = r; pBase[i * 3 + 1] = g; pBase[i * 3 + 2] = b;
-  pLife[i] = life; pMax[i] = life;
+  pCol[i * 3] = r; pCol[i * 3 + 1] = g; pCol[i * 3 + 2] = b;
+  pSpawn[i] = simT; pLife[i] = life;
 }
 function updateParticles(dt) {
-  for (let i = 0; i < MAXP; i++) {
-    if (pLife[i] <= 0) continue;
-    pLife[i] -= dt;
-    if (pLife[i] <= 0) { pPos[i * 3 + 1] = -1000; pCol[i * 3] = pCol[i * 3 + 1] = pCol[i * 3 + 2] = 0; continue; }
-    pVel[i * 3 + 1] -= 6 * dt;
-    const drag = Math.exp(-1.6 * dt);
-    pVel[i * 3] *= drag; pVel[i * 3 + 2] *= drag;
-    pPos[i * 3] += pVel[i * 3] * dt; pPos[i * 3 + 1] += pVel[i * 3 + 1] * dt; pPos[i * 3 + 2] += pVel[i * 3 + 2] * dt;
-    const f = pLife[i] / pMax[i];
-    pCol[i * 3] = pBase[i * 3] * f; pCol[i * 3 + 1] = pBase[i * 3 + 1] * f; pCol[i * 3 + 2] = pBase[i * 3 + 2] * f;
-    if (pPos[i * 3 + 1] < waveHeight(pPos[i * 3], pPos[i * 3 + 2], clock.t) - 0.1) pLife[i] = 0.0001;
-  }
-  pGeo.attributes.position.needsUpdate = true;
-  pGeo.attributes.color.needsUpdate = true;
+  simT += dt;
+  pMat.uniforms.uTime.value = simT;
+  for (const k in pAttr) pAttr[k].needsUpdate = true;
 }
-function clearParticles() { pLife.fill(0); for (let i = 0; i < MAXP; i++) pPos[i * 3 + 1] = -1000; }
+function clearParticles() { pSpawn.fill(-1e6); pLife.fill(0); for (const k in pAttr) pAttr[k].needsUpdate = true; }
+
 function craftPoint(c, lx, ly, lz) {
   const sh = Math.sin(c.h), ch = Math.cos(c.h);
   const yP = c.y + ly - lz * Math.sin(c.pitch) + lx * Math.sin(c.roll);
@@ -1599,6 +1970,9 @@ function applyQuality() {
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
   renderer.setSize(w, h, false);
+  const dbw = renderer.getDrawingBufferSize(new THREE.Vector2());
+  sceneRT.setSize(dbw.x, dbw.y);
+  reflRT.setSize(Math.max(1, dbw.x >> 1), Math.max(1, dbw.y >> 1));
   camera.aspect = w / h; camera.updateProjectionMatrix();
 }
 window.addEventListener("resize", resize);
@@ -1793,7 +2167,7 @@ function frame(now) {
 
   updateAudio();
   if (craft) updateHUD(dt);
-  renderer.render(scene, camera);
+  renderFrame();
 }
 
 /* Boot: build the grid behind the menu, then start the single render loop */
@@ -1804,6 +2178,7 @@ requestAnimationFrame(frame);
 
 // Test/debug handle: read state, plus simulate() which runs the race engine without rendering
 window.__aquaRush = {
+  camera, scene,
   get state() { return state; }, get raceState() { return RACE.state; }, RACE, get bodies() { return bodies; },
   get craft() { return craft; }, COURSES, DIFF,
   setupRace, startRace, restartRace, tick: (dt) => raceTick(dt), computeStandings, resetToGate, startChampionship, launchRound, setRaceState: (v) => { state = v; RACE.state = v; }, raceAgainOrNext, careerAfterRace, get CHAMP() { return CHAMP; }, get career() { return career; }, MODELS, ENVS, openGarage, get selMode() { return selMode; }, set selMode(v) { selMode = v; }, startRace, togglePause, toMenu, openSelect, input: held,
