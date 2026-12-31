@@ -53,6 +53,14 @@ function toast(msg) {
 }
 function openModal(html) { $('#modalRoot').innerHTML = `<div class="modal-back"><div class="modal" role="dialog" aria-modal="true">${html}</div></div>`; }
 function closeModal() { $('#modalRoot').innerHTML = ''; }
+// Native confirm() is blocked in the artifact sandbox, so destructive actions use this in-page dialog.
+let pendingConfirm = null;
+function confirmThen(msg, fn) {
+  pendingConfirm = fn;
+  openModal(`<h3>Are you sure?</h3><p class="muted">${esc(msg)}</p>
+    <div class="btn-row"><button class="btn btn-danger" data-act="confirm-yes">Yes, continue</button><button class="btn btn-ghost" data-act="modal-close">Cancel</button></div>`);
+}
+ACT['confirm-yes'] = () => { const fn = pendingConfirm; pendingConfirm = null; closeModal(); if (fn) fn(); };
 function emptyState(title, text, actions = []) {
   return `<div class="empty card"><h2>${esc(title)}</h2><p>${esc(text)}</p>
     <div class="btn-row center">${actions.map(([t, h, c]) => `<a class="btn ${c}" href="${h}">${esc(t)}</a>`).join('')}</div></div>`;
@@ -90,15 +98,15 @@ const origin = o => (o === 'interpreted' ? '<span class="o o-interp">AI interpre
 
 /* ---------- Routing ---------- */
 function route() {
-  const p = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
+  const p = location.hash.replace(/^#/, '').split('-').filter(Boolean);
   return { top: p[0] || 'home', sub: p[1] || '', id: p[2] || '' };
 }
 function go(path) {
-  const target = '#/' + path;
+  const target = '#' + path.replace(/\//g, '-');
   if (location.hash === target) render(); else location.hash = target;
 }
 function renderNav(top) {
-  const items = NAV.map(n => `<a href="#/${n.id}" class="${top === n.id ? 'on' : ''}" ${top === n.id ? 'aria-current="page"' : ''}>${svg(n.icon)}<span>${n.label}</span></a>`).join('');
+  const items = NAV.map(n => `<a href="#${n.id}" class="${top === n.id ? 'on' : ''}" ${top === n.id ? 'aria-current="page"' : ''}>${svg(n.icon)}<span>${n.label}</span></a>`).join('');
   $('#sidebar').innerHTML = `
     <div class="brand"><div class="mark">BDC</div><div><div class="brand-name">Basketball Development Center</div><div class="tag">Your Development. Your Advantage.</div></div></div>
     <nav class="side-nav" aria-label="Primary">${items}</nav>`;
@@ -109,7 +117,7 @@ function render() {
   renderNav(r.top);
   $('#topTitle').textContent = TITLES[r.top] || 'BDC';
   $('#topActions').innerHTML = DB.s.active && r.top !== 'train'
-    ? '<a class="pill-active" href="#/train/active">Workout in progress</a>' : '';
+    ? '<a class="pill-active" href="#train-active">Workout in progress</a>' : '';
   let html;
   try {
     switch (r.top) {
@@ -135,7 +143,7 @@ function render() {
     }
   } catch (err) {
     console.error(err);
-    html = emptyState('Something went wrong', 'This screen could not be drawn. Your saved data is untouched.', [['Go home', '#/home', 'btn-ghost']]);
+    html = emptyState('Something went wrong', 'This screen could not be drawn. Your saved data is untouched.', [['Go home', '#home', 'btn-ghost']]);
   }
   $('#view').innerHTML = html;
 }
@@ -189,7 +197,7 @@ function viewHome() {
     const p = cur == null ? 0 : clamp(cur / g.target, 0, 1) * 100;
     return `<div class="goal-mini"><div class="row"><span>${esc(g.title)}</span><b>${cur == null ? 'No data' : cur + (g.unit || '%')}</b></div>
       <div class="progress"><div style="width:${Math.round(p)}%"></div></div><div class="muted small">Target ${g.target}${g.unit || '%'}</div></div>`;
-  }).join('') : `<p class="muted">No shooting goals yet. <a href="#/development">Set one in My Development</a>.</p>`;
+  }).join('') : `<p class="muted">No shooting goals yet. <a href="#development">Set one in My Development</a>.</p>`;
 
   return `
   <div class="page-head"><h1>${esc(DB.s.profile.name ? `Hey, ${DB.s.profile.name}` : 'Command Center')}</h1>
@@ -210,7 +218,7 @@ function viewHome() {
     <details class="why-all"><summary>Why each drill was selected</summary><ul>${whys}</ul></details>
     <div class="btn-row">
       ${DB.s.active
-        ? '<a class="btn btn-gold btn-xl" href="#/train/active">Resume active workout</a>'
+        ? '<a class="btn btn-gold btn-xl" href="#train-active">Resume active workout</a>'
         : '<button class="btn btn-gold btn-xl" data-act="start-plan">START TRAINING</button>'}
       <button class="btn btn-ghost" data-act="plan-new">New plan</button>
     </div>
@@ -246,7 +254,7 @@ function viewHome() {
     </section>
 
     <section class="card">
-      <div class="card-head"><h3>Recent progress</h3><a class="small" href="#/performance">Performance →</a></div>
+      <div class="card-head"><h3>Recent progress</h3><a class="small" href="#performance">Performance →</a></div>
       ${recent.length ? `<ul class="list-plain">${recent.map(s => {
         const sp = E.shotSummary([s]);
         return `<li><b>${esc(s.name)}</b><div class="muted small">${E.dayLabel(s.date)} · rating ${s.rating}/5 · shooting ${pctTxt(sp.pct)}${sp.attempts ? ` (${sp.makes}/${sp.attempts})` : ''}</div></li>`;
@@ -254,9 +262,9 @@ function viewHome() {
     </section>
 
     <section class="card span-2-desk">
-      <div class="card-head"><h3>Recent knowledge</h3><a class="small" href="#/video/knowledge">Knowledge library →</a></div>
+      <div class="card-head"><h3>Recent knowledge</h3><a class="small" href="#video-knowledge">Knowledge library →</a></div>
       ${knows.length ? `<ul class="list-plain">${knows.map(k => `<li><b>${esc(k.title)}</b> ${tag(KNOWLEDGE_CATEGORIES.find(c => c.id === k.category)?.name || 'General')}<div class="muted small">${esc((k.summary || '').slice(0, 140))}</div></li>`).join('')}</ul>`
-        : '<p class="muted">Nothing saved yet. Submit a video transcript in the <a href="#/video">Video Lab</a>, review it, and approve what is useful.</p>'}
+        : '<p class="muted">Nothing saved yet. Submit a video transcript in the <a href="#video">Video Lab</a>, review it, and approve what is useful.</p>'}
     </section>
   </div>`;
 }
@@ -380,7 +388,7 @@ function recalc(b) {
 
 function viewActive() {
   const a = DB.s.active;
-  if (!a) return emptyState('No active workout', 'Start from today\'s plan or build a workout.', [['Today\'s plan', '#/home', 'btn-gold'], ['Build a workout', '#/train', 'btn-ghost']]);
+  if (!a) return emptyState('No active workout', 'Start from today\'s plan or build a workout.', [['Today\'s plan', '#home', 'btn-gold'], ['Build a workout', '#train', 'btn-ghost']]);
   if (a.timer && a.timer.end <= Date.now()) a.timer = null;
 
   const cur = currentBlock(a);
@@ -399,7 +407,7 @@ function viewActive() {
   if (!cur) {
     return `<div class="page-head"><h1>Workout complete</h1><p>Every drill is done or skipped. Log the results to improve future sessions.</p></div>
       ${header}
-      <div class="btn-row"><a class="btn btn-gold btn-xl" href="#/train/complete">Log results & finish</a></div>`;
+      <div class="btn-row"><a class="btn btn-gold btn-xl" href="#train-complete">Log results & finish</a></div>`;
   }
 
   const idx = a.blocks.indexOf(cur);
@@ -471,7 +479,7 @@ function viewActive() {
   </section>
 
   <div class="btn-row center">
-    <a class="btn btn-ghost" href="#/train/complete">Finish workout</a>
+    <a class="btn btn-ghost" href="#train-complete">Finish workout</a>
     <button class="btn btn-quiet" data-act="act-discard">Discard</button>
   </div>`;
 }
@@ -479,7 +487,7 @@ function viewActive() {
 /* ---------- Train: completion ---------- */
 function viewComplete() {
   const a = DB.s.active;
-  if (!a) return emptyState('Nothing to log', 'Start a workout first, then finish it here.', [['Train', '#/train', 'btn-gold']]);
+  if (!a) return emptyState('Nothing to log', 'Start a workout first, then finish it here.', [['Train', '#train', 'btn-gold']]);
   const rows = a.blocks.map((b, i) => {
     const d = E.getDrill(b.drillId);
     const mk = b.mode === 'makes';
@@ -511,7 +519,7 @@ function viewComplete() {
     <label class="span-2">Notes <textarea class="input" name="notes" rows="3" placeholder="What felt good? What broke down? Anything for next time?"></textarea></label>
     <div class="btn-row">
       <button class="btn btn-gold btn-xl" type="submit">Save session</button>
-      <a class="btn btn-ghost" href="#/train/active">Back to workout</a>
+      <a class="btn btn-ghost" href="#train-active">Back to workout</a>
     </div>
   </form>`;
 }
@@ -520,7 +528,7 @@ function viewComplete() {
 function drillCard(d) {
   const src = d.builtIn ? 'Built-in' : d.source === 'video' ? 'From video' : 'Custom';
   return `
-  <a class="card drill-card filterable" href="#/library/drill/${d.id}" data-q="${esc((d.name + ' ' + catName(d.cat) + ' ' + (d.equip || '') + ' ' + (d.shot || '')).toLowerCase())}">
+  <a class="card drill-card filterable" href="#library-drill-${d.id}" data-q="${esc((d.name + ' ' + catName(d.cat) + ' ' + (d.equip || '') + ' ' + (d.shot || '')).toLowerCase())}">
     <div class="dc-top"><span class="tag">${esc(catName(d.cat))}</span><span class="src ${d.builtIn ? '' : 'src-custom'}">${src}</span></div>
     <div class="dc-name">${esc(d.name)}</div>
     <div class="dc-meta">${esc(MODES[d.mode])} · ${d.sets} × ${d.target} ${unitLabel(d.mode)} · ${diffDots(d.diff)}</div>
@@ -535,7 +543,7 @@ function viewLibrary() {
   return `
   <div class="page-head row between wrap">
     <div><h1>Drill Library</h1><p>${all.length} drills: built-in concepts, custom, and imported from video.</p></div>
-    <a class="btn btn-gold" href="#/library/new">${svg('plus')} New drill</a>
+    <a class="btn btn-gold" href="#library-new">${svg('plus')} New drill</a>
   </div>
   <div class="toolbar">
     <input class="input" type="search" placeholder="Search name, equipment, shot type…" data-filter data-scope="#libList">
@@ -546,19 +554,19 @@ function viewLibrary() {
 
 function viewDrill(id) {
   const d = E.getDrill(id);
-  if (!d) return emptyState('Drill not found', 'It may have been deleted.', [['Back to library', '#/library', 'btn-ghost']]);
+  if (!d) return emptyState('Drill not found', 'It may have been deleted.', [['Back to library', '#library', 'btn-ghost']]);
   const prog = d.prog || [];
   const lv = E.levelFor(d.id);
   const curIdx = prog.length ? clamp(lv, 0, prog.length - 1) : -1;
   const src = d.builtIn ? BUILT_IN_SOURCE : d.sourceUrl ? `<a href="${esc(d.sourceUrl)}" target="_blank" rel="noopener noreferrer">${esc(d.sourceTitle || 'Source video')} ↗</a>` : esc(d.source || 'Custom');
   return `
-  <div class="page-head"><a class="back" href="#/library">${svg('back')} Library</a>
+  <div class="page-head"><a class="back" href="#library">${svg('back')} Library</a>
     <h1>${esc(d.name)}</h1>
     <div class="row-tags">${tag(catName(d.cat))} ${badge('Difficulty ' + d.diff + '/5')} ${d.shot ? tag(SHOT_TYPES.find(s => s.id === d.shot)?.name || d.shot) : ''} ${d.zone ? tag(ZONES.find(z => z.id === d.zone)?.name || d.zone) : ''}</div>
   </div>
   <div class="btn-row">
     <button class="btn btn-gold" data-act="drill-add-draft" data-id="${d.id}">Add to workout</button>
-    <a class="btn btn-ghost" href="#/library/edit/${d.id}">Edit</a>
+    <a class="btn btn-ghost" href="#library-edit-${d.id}">Edit</a>
     ${d.builtIn
       ? (d.edited ? `<button class="btn btn-quiet" data-act="drill-reset" data-id="${d.id}">Restore original</button>` : '')
       : `<button class="btn btn-danger" data-act="drill-delete" data-id="${d.id}">Delete</button>`}
@@ -598,7 +606,7 @@ function viewDrillForm(id) {
   const v = (k, def = '') => (d && d[k] != null ? d[k] : def);
   const sel = (name, opts, cur) => `<select class="input" name="${name}">${opts.map(([val, lab]) => `<option value="${val}" ${String(cur) === String(val) ? 'selected' : ''}>${esc(lab)}</option>`).join('')}</select>`;
   return `
-  <div class="page-head"><a class="back" href="${d ? '#/library/drill/' + d.id : '#/library'}">${svg('back')} Back</a>
+  <div class="page-head"><a class="back" href="${d ? '#library-drill-' + d.id : '#library'}">${svg('back')} Back</a>
     <h1>${d ? 'Edit drill' : 'New drill'}</h1><p>Names must be unique. Built-in drills keep their original, and your edits sit on top.</p></div>
   <form class="card form-grid" data-form="drill-form">
     <input type="hidden" name="id" value="${esc(d ? d.id : '')}">
@@ -619,7 +627,7 @@ function viewDrillForm(id) {
     <label>Coaching cues (one per line)<textarea class="input" name="cues" rows="4">${esc((v('cues', []) || []).join('\n'))}</textarea></label>
     <label>Progressions (easiest first, one per line)<textarea class="input" name="prog" rows="4">${esc((v('prog', []) || []).join('\n'))}</textarea></label>
     <label class="span-2">Game transfer<textarea class="input" name="transfer" rows="2">${esc(v('transfer'))}</textarea></label>
-    <div class="btn-row span-2"><button class="btn btn-gold" type="submit">Save drill</button><a class="btn btn-ghost" href="${d ? '#/library/drill/' + d.id : '#/library'}">Cancel</a></div>
+    <div class="btn-row span-2"><button class="btn btn-gold" type="submit">Save drill</button><a class="btn btn-ghost" href="${d ? '#library-drill-' + d.id : '#library'}">Cancel</a></div>
   </form>`;
 }
 
@@ -628,7 +636,7 @@ function viewVideo() {
   const recs = DB.s.videos.slice().reverse();
   return `
   <div class="page-head"><h1>Video Lab</h1><p>Teach BDC from sources you find yourself. Review everything before it is saved.</p></div>
-  <div class="chips tabs"><a class="chip on" href="#/video">Submit & records</a><a class="chip" href="#/video/knowledge">Knowledge library (${DB.s.knowledge.length})</a></div>
+  <div class="chips tabs"><a class="chip on" href="#video">Submit & records</a><a class="chip" href="#video-knowledge">Knowledge library (${DB.s.knowledge.length})</a></div>
 
   <section class="card notice-card">
     <h3>What BDC can and cannot read</h3>
@@ -662,7 +670,7 @@ function viewVideo() {
   <section class="card">
     <div class="card-head"><h3>Source records</h3><span class="muted small">${recs.length} total</span></div>
     ${recs.length ? `<div class="list">${recs.map(r => `
-      <a class="list-row link" href="#/video/${r.id}">
+      <a class="list-row link" href="#video-${r.id}">
         <div><b>${esc(r.title)}</b><div class="muted small">${esc(r.platform)} · ${E.dayLabel(r.createdAt)}${r.analysis ? ` · ${r.analysis.drills.length} drill candidates · ${r.analysis.concepts.length} concepts` : ''}</div></div>
         ${statusBadge(r.status)}
       </a>`).join('')}</div>`
@@ -688,9 +696,9 @@ function needsInputPanel(rec) {
 
 function viewVideoRecord(id) {
   const rec = DB.s.videos.find(v => v.id === id);
-  if (!rec) return emptyState('Record not found', 'It may have been deleted.', [['Back to Video Lab', '#/video', 'btn-ghost']]);
+  if (!rec) return emptyState('Record not found', 'It may have been deleted.', [['Back to Video Lab', '#video', 'btn-ghost']]);
   const head = `
-    <div class="page-head"><a class="back" href="#/video">${svg('back')} Video Lab</a>
+    <div class="page-head"><a class="back" href="#video">${svg('back')} Video Lab</a>
       <h1>${esc(rec.title)}</h1>
       <div class="row-tags">${badge(rec.platform)} ${statusBadge(rec.status)} <span class="muted small">${E.dayLabel(rec.createdAt)}</span></div>
       ${rec.url ? `<a class="source-link" href="${esc(rec.url)}" target="_blank" rel="noopener noreferrer">Open source ↗</a>` : ''}
@@ -698,7 +706,7 @@ function viewVideoRecord(id) {
   if (rec.status === 'needs-input' || !rec.analysis) return head + needsInputPanel(rec);
   if (rec.status === 'saved') {
     return head + `<div class="notice ok">Approved. The knowledge and drills from this source are saved to your libraries.</div>
-      <section class="card"><p>${esc(rec.analysis.summary)}</p><a class="btn btn-ghost" href="#/video/knowledge">Open knowledge library</a></section>`;
+      <section class="card"><p>${esc(rec.analysis.summary)}</p><a class="btn btn-ghost" href="#video-knowledge">Open knowledge library</a></section>`;
   }
   if (rec.status === 'discarded') return head + `<div class="notice">Discarded. Nothing from this source was saved.</div>`;
 
@@ -762,7 +770,7 @@ function viewKnowledge() {
   const shown = items.filter(k => UI.knCat === 'all' || k.category === UI.knCat);
   return `
   <div class="page-head"><h1>Knowledge Library</h1><p>Approved concepts, summaries and sources. BDC uses these when it builds and explains workouts.</p></div>
-  <div class="chips tabs"><a class="chip" href="#/video">Submit & records</a><a class="chip on" href="#/video/knowledge">Knowledge library (${items.length})</a></div>
+  <div class="chips tabs"><a class="chip" href="#video">Submit & records</a><a class="chip on" href="#video-knowledge">Knowledge library (${items.length})</a></div>
   <div class="toolbar">
     <input class="input" type="search" placeholder="Search title, summary, takeaways…" data-filter data-scope="#knList">
     <div class="chips">${chips}</div>
@@ -778,7 +786,7 @@ function viewKnowledge() {
           <div class="btn-row tight"><button class="btn btn-ghost sm" data-act="kn-edit" data-id="${k.id}">Edit</button>
           <button class="btn btn-quiet sm" data-act="kn-delete" data-id="${k.id}">Delete</button></div></div>
       </article>`).join('')
-      : emptyState('No knowledge saved yet', 'Analyze a source in the Video Lab, review it, and approve what you want to keep.', [['Video Lab', '#/video', 'btn-gold']])}
+      : emptyState('No knowledge saved yet', 'Analyze a source in the Video Lab, review it, and approve what you want to keep.', [['Video Lab', '#video', 'btn-gold']])}
   </div>`;
 }
 
@@ -786,7 +794,7 @@ function viewKnowledge() {
 function viewPerformance() {
   if (!DB.s.sessions.length) {
     return `<div class="page-head"><h1>Performance</h1><p>Analytics use only what you record.</p></div>
-      ${emptyState('No training data yet', 'Complete a workout and your shooting, training and development analytics appear here. Nothing is estimated before then.', [['Start training', '#/train', 'btn-gold']])}`;
+      ${emptyState('No training data yet', 'Complete a workout and your shooting, training and development analytics appear here. Nothing is estimated before then.', [['Start training', '#train', 'btn-gold']])}`;
   }
   const days = UI.perfRange;
   const range = days ? E.win(days) : E.ALL();
@@ -996,12 +1004,15 @@ ACT['start-plan'] = () => { const p = ensurePlan(); startActive(p.name, p.blocks
 // Builder
 ACT['draft-gen'] = () => {
   const d = draft();
-  if (d.blocks.length && !confirm('Replace the current drills with a newly generated session?')) return;
-  const p = E.recommend({ minutes: d.minutes, focus: d.focus });
-  d.blocks = p.blocks;
-  if (!d.name) d.name = p.name;
-  DB.save(); render();
-  p.notes.forEach(n => toast(n));
+  const gen = () => {
+    const p = E.recommend({ minutes: d.minutes, focus: d.focus });
+    d.blocks = p.blocks;
+    if (!d.name) d.name = p.name;
+    DB.save(); render();
+    p.notes.forEach(n => toast(n));
+  };
+  if (d.blocks.length) confirmThen('Replace the current drills with a newly generated session?', gen);
+  else gen();
 };
 ACT['draft-move'] = d => {
   const b = draft().blocks, i = Number(d.i), j = i + Number(d.dir);
@@ -1052,7 +1063,7 @@ ACT['drill-add-draft'] = d => {
   draft().blocks.push(makeBlockFromDrill(nd));
   DB.save(); toast(`Added ${nd.name} to your builder.`); go('train');
 };
-ACT['draft-clear'] = () => { if (confirm('Clear all drills from the builder?')) { draft().blocks = []; DB.save(); render(); } };
+ACT['draft-clear'] = () => confirmThen('Clear all drills from the builder?', () => { draft().blocks = []; DB.save(); render(); });
 ACT['draft-start'] = () => { const dr = draft(); startActive(dr.name || 'Custom workout', dr.blocks); };
 ACT['draft-save'] = () => {
   const dr = draft();
@@ -1069,7 +1080,8 @@ ACT['workout-load'] = d => {
 };
 ACT['workout-del'] = d => {
   const w = DB.s.workouts.find(x => x.id === d.id);
-  if (w && confirm(`Delete "${w.name}"?`)) { DB.s.workouts = DB.s.workouts.filter(x => x.id !== d.id); DB.save(); render(); }
+  if (!w) return;
+  confirmThen(`Delete "${w.name}"?`, () => { DB.s.workouts = DB.s.workouts.filter(x => x.id !== d.id); DB.save(); render(); });
 };
 ACT['session-dup'] = d => {
   const s = DB.s.sessions.find(x => x.id === d.id);
@@ -1158,23 +1170,16 @@ ACT['act-edit'] = () => {
       <div class="btn-row span-2"><button class="btn btn-gold" type="submit">Apply</button></div>
     </form>`);
 };
-ACT['act-discard'] = () => {
-  if (!confirm('Discard this workout? Nothing will be logged.')) return;
-  DB.s.active = null; DB.save(); go('home');
-};
+ACT['act-discard'] = () => confirmThen('Discard this workout? Nothing will be logged.', () => { DB.s.active = null; DB.save(); go('home'); });
 ACT['modal-close'] = () => closeModal();
 
 // Completion
 ACT['drill-delete'] = d => {
   const c = DB.s.customDrills.find(x => x.id === d.id);
-  if (c && confirm(`Delete "${c.name}"? Past sessions keep their record.`)) {
-    DB.s.customDrills = DB.s.customDrills.filter(x => x.id !== d.id);
-    DB.save(); go('library');
-  }
+  if (!c) return;
+  confirmThen(`Delete "${c.name}"? Past sessions keep their record.`, () => { DB.s.customDrills = DB.s.customDrills.filter(x => x.id !== d.id); DB.save(); go('library'); });
 };
-ACT['drill-reset'] = d => {
-  if (confirm('Restore the original built-in version of this drill?')) { delete DB.s.drillEdits[d.id]; DB.save(); render(); }
-};
+ACT['drill-reset'] = d => confirmThen('Restore the original built-in version of this drill?', () => { delete DB.s.drillEdits[d.id]; DB.save(); render(); });
 
 // Knowledge
 ACT['kn-edit'] = d => {
@@ -1192,7 +1197,8 @@ ACT['kn-edit'] = d => {
 };
 ACT['kn-delete'] = d => {
   const k = DB.s.knowledge.find(x => x.id === d.id);
-  if (k && confirm(`Delete "${k.title}" from the knowledge library?`)) { DB.s.knowledge = DB.s.knowledge.filter(x => x.id !== d.id); DB.save(); render(); }
+  if (!k) return;
+  confirmThen(`Delete "${k.title}" from the knowledge library?`, () => { DB.s.knowledge = DB.s.knowledge.filter(x => x.id !== d.id); DB.save(); render(); });
 };
 
 // Video Lab
@@ -1208,9 +1214,7 @@ ACT['vid-discard'] = d => {
   const r = DB.s.videos.find(v => v.id === d.id);
   if (r) { r.status = 'discarded'; DB.save(); toast('Source discarded. Its record stays for reference.'); render(); }
 };
-ACT['vid-delete'] = d => {
-  if (confirm('Delete this source record?')) { DB.s.videos = DB.s.videos.filter(v => v.id !== d.id); DB.save(); go('video'); }
-};
+ACT['vid-delete'] = d => confirmThen('Delete this source record?', () => { DB.s.videos = DB.s.videos.filter(v => v.id !== d.id); DB.save(); go('video'); });
 
 function buildAnalysisPrompt(url, transcript, notes) {
   return `You are analyzing a basketball source for a personal guard-development app. Use ONLY the text below. Do not invent drills, sets, reps, times or coaching points. If the source does not state something, say so in "limitations" and leave the field null.
@@ -1498,7 +1502,7 @@ FORM['goal-form'] = f => {
   DB.save(); toast('Goal added.'); render();
 };
 ACT['goal-toggle'] = d => { const g = DB.s.goals.find(x => x.id === d.id); if (g) { g.done = !g.done; DB.save(); render(); } };
-ACT['goal-del'] = d => { if (confirm('Delete this goal?')) { DB.s.goals = DB.s.goals.filter(x => x.id !== d.id); DB.save(); render(); } };
+ACT['goal-del'] = d => confirmThen('Delete this goal?', () => { DB.s.goals = DB.s.goals.filter(x => x.id !== d.id); DB.save(); render(); });
 FORM['ms-form'] = f => {
   const title = (f.get('title') || '').trim();
   if (!title) return;
@@ -1524,12 +1528,16 @@ ACT['prio-move'] = d => {
 
 // Data
 ACT['export'] = () => {
-  const blob = new Blob([DB.exportJSON()], { type: 'application/json' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `bdc-backup-${E.todayKey()}.json`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  // Downloads are blocked in the artifact sandbox, so the backup is shown as text to copy.
+  openModal(`<div class="row between"><h3>Backup</h3><button class="icon-btn" data-act="modal-close" aria-label="Close">${svg('x')}</button></div>
+    <p class="muted small">Copy this text into a note or file. Import it later on any device.</p>
+    <textarea id="backupText" class="input mono" rows="10" readonly>${esc(DB.exportJSON())}</textarea>
+    <div class="btn-row"><button class="btn btn-gold" data-act="copy-backup">Copy backup</button></div>`);
+};
+ACT['copy-backup'] = () => {
+  const t = document.getElementById('backupText');
+  t.select();
+  navigator.clipboard?.writeText(t.value).then(() => toast('Backup copied.'), () => toast('Select the text and copy it manually.'));
 };
 CHG['import-file'] = async (d, el) => {
   const file = el.files && el.files[0];
@@ -1540,11 +1548,7 @@ CHG['import-file'] = async (d, el) => {
     render();
   } catch (e) { toast(e.message || 'Import failed.'); }
 };
-ACT['reset'] = () => {
-  if (confirm('Erase ALL BDC data on this device? Export a backup first if you want to keep it.')) {
-    DB.reset(); toast('All data erased.'); go('home');
-  }
-};
+ACT['reset'] = () => confirmThen('Erase ALL BDC data on this device? Export a backup first if you want to keep it.', () => { DB.reset(); toast('All data erased.'); go('home'); });
 
 /* ---------- Generic handlers ---------- */
 document.addEventListener('click', e => {
