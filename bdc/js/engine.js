@@ -69,24 +69,46 @@ const E = (() => {
     return parts.join(' ');
   }
 
-  function makeBlock(d, secBudget) {
-    const target = scaledTarget(d);
+  // Shooting volume: a shooting session is ~250-300 attempts, in drills of ~40 attempts each,
+  // mostly catch-and-shoot with some off-the-dribble work.
+  const SHOOT_TOTAL = 275, PER_DRILL = 40, SHOOT_SETS = 4, CS_SHARE = 0.6;
+  const isCatchShoot = d => ['catch-and-shoot', 'spot-up'].includes(d.shot) || d.id === 'transition-catch-shoot';
+
+  function makeBlock(d, secBudget, forced) {
+    const target = forced ? forced.target : scaledTarget(d);
     const perSet = setSec(d.mode, target) + d.rest;
-    const sets = Math.min(d.sets + 1, Math.max(2, Math.floor(secBudget / perSet)));
-    return { uid: uid(), drillId: d.id, sets, target, rest: d.rest, mode: d.mode, level: levelFor(d.id), why: explain(d) };
+    const sets = forced ? forced.sets : Math.min(d.sets + 2, Math.max(3, Math.floor(secBudget / perSet)));
+    const why = forced ? `${explain(d)} Volume block: ${sets} × ${target} = ${sets * target} attempts.` : explain(d);
+    return { uid: uid(), drillId: d.id, sets, target, rest: d.rest, mode: d.mode, level: levelFor(d.id), why };
+  }
+
+  // Shooting blocks for a full session: ~7 drills of 4 sets × 10 attempts (scaled by level), 60% catch-and-shoot.
+  function shootingBlocks(lastIds, recent, drillCount) {
+    const pool = allDrills().filter(d => d.mode === 'makes' && d.shot && ['shooting', 'off_ball', 'pick_roll'].includes(d.cat));
+    const score = d => (recent[d.id] || 0) * 2 + (lastIds.has(d.id) ? 3 : 0) + Math.random();
+    const byScore = arr => arr.slice().sort((a, b) => score(a) - score(b));
+    const csWanted = Math.round(drillCount * CS_SHARE);
+    const cs = byScore(pool.filter(isCatchShoot)).slice(0, csWanted);
+    const od = byScore(pool.filter(d => !isCatchShoot(d) && !cs.includes(d))).slice(0, drillCount - cs.length);
+    const extra = byScore(pool.filter(d => !cs.includes(d) && !od.includes(d))).slice(0, drillCount - cs.length - od.length);
+    return [...cs, ...od, ...extra].map(d => makeBlock(d, 0, {
+      sets: SHOOT_SETS,
+      target: Math.max(4, Math.round((PER_DRILL / SHOOT_SETS) * (1 + 0.2 * levelFor(d.id))))
+    }));
   }
 
   /* Session generator.
-     - Shooting is always included first (top priority) unless a focus is chosen.
-     - Remaining slots go to the categories most underserved relative to your priority order.
+     - Full sessions: a shooting block of ~275 attempts (about 7 drills of ~40), then the other
+       categories share the remaining time, weighted toward what you have trained least.
      - Drills rotate: recently used and last-session drills are deprioritized.
      - Fatigue, game days and time budget cap the volume. */
   function recommend(opts = {}) {
-    let budget = clamp(opts.minutes || DB.s.settings.minutes, 10, 120);
+    let budget = clamp(opts.minutes || DB.s.settings.minutes, 20, 150);
     const notes = [];
     const r = readinessToday();
     if (gameSoon()) { budget = Math.min(budget, 25); notes.push('A game or practice is today or tomorrow: capped at 25 minutes with no max-effort athletic work.'); }
     if (r && r.fatigue >= 4) { budget = Math.min(budget, 25); notes.push(`Fatigue logged at ${r.fatigue}/5 today: volume reduced.`); }
+    const capped = budget <= 25;
 
     const focus = opts.focus && opts.focus !== 'all' ? opts.focus : null;
     const vol = categoryMinutes(win(14));
@@ -94,41 +116,50 @@ const E = (() => {
     const ranked = CATEGORIES.map(c => ({ id: c.id, score: priorityWeight(c.id) * (1 - (total ? (vol[c.id] || 0) / total : 0)) }))
       .sort((a, b) => b.score - a.score).map(x => x.id);
 
-    let chosen;
-    if (focus) chosen = [focus];
-    else {
-      const n = budget >= 40 ? 4 : budget >= 25 ? 3 : 2;
-      chosen = ['shooting', ...ranked.filter(id => id !== 'shooting').slice(0, n - 1)];
-    }
-
     const last = DB.s.sessions[DB.s.sessions.length - 1];
     const lastIds = new Set(((last && last.blocks) || []).map(b => b.drillId));
     const recent = recentDrillUse(14);
     const easyDay = notes.length > 0;
-    const used = new Set();
     const blocks = [];
+    const used = new Set();
 
-    chosen.forEach(catId => {
-      const share = focus ? 1 : catId === 'shooting' ? 0.35 : 0.65 / (chosen.length - 1);
-      const secBudget = budget * 60 * share;
+    // Shooting block (first, top priority)
+    if (!focus || focus === 'shooting') {
+      const count = capped ? 3 : 7;
+      const shot = shootingBlocks(lastIds, recent, count);
+      shot.forEach(b => used.add(b.drillId));
+      blocks.push(...shot);
+      if (focus === 'shooting') {
+        return finishPlan(blocks, 'Shooting session', budget, ranked, ['shooting'], notes);
+      }
+    }
+
+    // Other categories share the rest of the time
+    const shootMin = blocks.reduce((a, b) => a + blockMinutes(b), 0);
+    const remaining = Math.max(10, budget - shootMin);
+    const others = focus ? [focus] : ranked.filter(id => id !== 'shooting').slice(0, budget >= 45 ? 3 : 2);
+    others.forEach(catId => {
+      const secBudget = remaining * 60 / others.length;
+      const perCat = secBudget > 900 ? 2 : 1;
       const picks = allDrills()
         .filter(d => d.cat === catId && !used.has(d.id))
         .map(d => ({ d, score: (recent[d.id] || 0) * 2 + (lastIds.has(d.id) ? 3 : 0) + (easyDay && d.diff > 3 ? 2 : 0) + Math.random() }))
         .sort((a, b) => a.score - b.score)
-        .slice(0, secBudget > 900 ? 2 : 1);
+        .slice(0, perCat);
       picks.forEach(({ d }) => { used.add(d.id); blocks.push(makeBlock(d, secBudget / picks.length)); });
     });
 
-    const primary = focus || ranked.find(id => chosen.includes(id));
+    return finishPlan(blocks, focus ? `${catName(focus)} focus` : 'Recommended session', budget, ranked, [...(focus ? [focus] : ['shooting']), ...others], notes);
+  }
+
+  function finishPlan(blocks, name, budget, ranked, chosen, notes) {
+    const attempts = blocks.reduce((a, b) => a + (b.mode === 'time' ? 0 : b.sets * b.target), 0);
+    const primary = chosen.length && chosen[0] === 'shooting' ? 'shooting' : ranked.find(id => chosen.includes(id));
     return {
-      id: uid(),
-      name: focus ? `${catName(focus)} focus` : 'Recommended session',
-      createdAt: new Date().toISOString(),
-      budget,
+      id: uid(), v: 2, name, createdAt: new Date().toISOString(), budget,
       minutes: Math.round(blocks.reduce((a, b) => a + blockMinutes(b), 0)),
-      blocks,
-      primary,
-      notes
+      reps: attempts, blocks, primary,
+      notes: attempts ? [...notes, `About ${attempts} total reps planned.`] : notes
     };
   }
 

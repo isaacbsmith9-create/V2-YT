@@ -13,7 +13,7 @@ const DB = (() => {
       // Order = priority. Index 0 carries the most weight in recommendations.
       priorities: CATEGORIES.map(c => c.id)
     },
-    settings: { minutes: 35, weeklyTarget: 4 },
+    settings: { minutes: 60, weeklyTarget: 4 },
     customDrills: [],     // custom and video-imported drills
     drillEdits: {},       // overrides for built-in drills, keyed by id
     drillLevels: {},      // progression level per drill, -2..3 (feedback driven)

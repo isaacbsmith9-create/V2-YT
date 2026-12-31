@@ -150,7 +150,7 @@ function render() {
 
 /* ---------- Home ---------- */
 function ensurePlan() {
-  if (!DB.s.todayPlan || DB.s.todayPlan.date !== E.todayKey()) {
+  if (!DB.s.todayPlan || DB.s.todayPlan.date !== E.todayKey() || DB.s.todayPlan.v !== 2) {
     DB.s.todayPlan = { ...E.recommend(), date: E.todayKey() };
     DB.save();
   }
@@ -210,7 +210,7 @@ function viewHome() {
     <h2 class="hero-title">${esc(plan.name)}</h2>
     <div class="stat-row">
       <div><b>${plan.minutes}</b><span>min est.</span></div>
-      <div><b>${plan.blocks.length}</b><span>drills</span></div>
+      <div><b>${plan.reps || 0}</b><span>total reps</span></div>
       <div><b>${esc(plan.primary ? catName(plan.primary) : '—')}</b><span>primary priority</span></div>
     </div>
     <ol class="plan-list">${planList}</ol>
@@ -299,7 +299,7 @@ function viewBuilder() {
     <div class="form-grid">
       <label>Workout name<input class="input" value="${esc(d.name)}" data-chg="draft-name" placeholder="e.g. Guard shooting day"></label>
       <label>Available time<select class="input" data-chg="draft-meta" data-f="minutes">
-        ${[20, 30, 35, 45, 60, 75, 90].map(m => `<option value="${m}" ${d.minutes == m ? 'selected' : ''}>${m} min</option>`).join('')}</select></label>
+        ${[30, 45, 60, 75, 90, 120].map(m => `<option value="${m}" ${d.minutes == m ? 'selected' : ''}>${m} min</option>`).join('')}</select></label>
       <label>Focus<select class="input" data-chg="draft-meta" data-f="focus">
         <option value="all" ${d.focus === 'all' ? 'selected' : ''}>Full session (recommended)</option>
         ${CATEGORIES.map(c => `<option value="${c.id}" ${d.focus === c.id ? 'selected' : ''}>${c.name}</option>`).join('')}</select></label>
