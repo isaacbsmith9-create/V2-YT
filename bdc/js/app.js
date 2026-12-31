@@ -603,13 +603,16 @@ function viewDrill(id) {
 
 function viewDrillForm(id) {
   const d = id ? E.getDrill(id) : null;
-  const v = (k, def = '') => (d && d[k] != null ? d[k] : def);
+  const pre = !id ? DB.s.drillDraft : null;   // prefilled from a Video Lab source
+  const v = (k, def = '') => { const src = d || pre; return src && src[k] != null ? src[k] : def; };
   const sel = (name, opts, cur) => `<select class="input" name="${name}">${opts.map(([val, lab]) => `<option value="${val}" ${String(cur) === String(val) ? 'selected' : ''}>${esc(lab)}</option>`).join('')}</select>`;
   return `
   <div class="page-head"><a class="back" href="${d ? '#library-drill-' + d.id : '#library'}">${svg('back')} Back</a>
     <h1>${d ? 'Edit drill' : 'New drill'}</h1><p>Names must be unique. Built-in drills keep their original, and your edits sit on top.</p></div>
   <form class="card form-grid" data-form="drill-form">
     <input type="hidden" name="id" value="${esc(d ? d.id : '')}">
+    <input type="hidden" name="sourceUrl" value="${esc(v('sourceUrl'))}">
+    <input type="hidden" name="sourceTitle" value="${esc(v('sourceTitle'))}">
     <label>Name<input class="input" name="name" required value="${esc(v('name'))}"></label>
     <label>Category${sel('cat', CATEGORIES.map(c => [c.id, c.name]), v('cat', 'shooting'))}</label>
     <label>Difficulty (1–5)${sel('diff', [1, 2, 3, 4, 5].map(n => [n, n]), v('diff', 3))}</label>
@@ -740,7 +743,7 @@ function viewVideoRecord(id) {
         <div class="missing">${d.missing.length ? `Missing in source: ${esc(d.missing.join(', '))}` : 'Core fields stated.'}</div>
         ${origin('stated')}
       </div>
-    </div>`).join('') || '<p class="muted">No drill candidates were identified.</p>';
+    </div>`).join('') || '<p class="muted">No drill was detected in this text. Paste a fuller transcript, or use <b>Add a drill from this source</b> to enter one yourself.</p>';
 
   return head + `
   <section class="card">
@@ -758,6 +761,7 @@ function viewVideoRecord(id) {
     <div class="span-2"><h3>Drills</h3><div class="review-list">${drills}</div></div>
     <div class="btn-row span-2">
       <button class="btn btn-gold btn-xl" type="submit">Approve & save selected</button>
+      <button class="btn btn-ghost" type="button" data-act="vid-new-drill" data-id="${rec.id}">Add a drill from this source</button>
       <button class="btn btn-ghost" type="button" data-act="vid-discard" data-id="${rec.id}">Discard source</button>
     </div>
   </form>`;
@@ -1210,6 +1214,12 @@ ACT['vid-copy-prompt'] = (d, el) => {
     () => openModal(`<h3>Copy this prompt</h3><textarea class="input mono" rows="12" readonly>${esc(prompt)}</textarea>`)
   );
 };
+ACT['vid-new-drill'] = d => {
+  const rec = DB.s.videos.find(v => v.id === d.id);
+  DB.s.drillDraft = { sourceUrl: rec ? rec.url : '', sourceTitle: rec ? rec.title : '', cat: 'basketball_iq', diff: 3, mode: 'reps', sets: 3, target: 8, rest: 45, partner: 'none' };
+  DB.save();
+  go('library-new');
+};
 ACT['vid-discard'] = d => {
   const r = DB.s.videos.find(v => v.id === d.id);
   if (r) { r.status = 'discarded'; DB.save(); toast('Source discarded. Its record stays for reference.'); render(); }
@@ -1420,10 +1430,13 @@ FORM['drill-form'] = f => {
     instr: (f.get('instr') || '').trim(), purpose: (f.get('purpose') || '').trim(),
     cues: linesOf(f.get('cues')), prog: linesOf(f.get('prog')), transfer: (f.get('transfer') || '').trim()
   };
+  const srcUrl = (f.get('sourceUrl') || '').trim();
+  if (srcUrl) Object.assign(data, { sourceUrl: srcUrl, sourceTitle: (f.get('sourceTitle') || '').trim() });
   let targetId = id;
+  if (!id) DB.s.drillDraft = null;
   if (id && E.getDrill(id) && E.getDrill(id).builtIn) DB.s.drillEdits[id] = data;
   else if (id) { const c = DB.s.customDrills.find(x => x.id === id); if (c) Object.assign(c, data); }
-  else { targetId = uid(); DB.s.customDrills.push({ ...data, id: targetId, source: 'custom', createdAt: new Date().toISOString() }); }
+  else { targetId = uid(); DB.s.customDrills.push({ ...data, id: targetId, source: srcUrl ? 'video' : 'custom', createdAt: new Date().toISOString() }); }
   DB.save();
   toast('Drill saved.');
   go('library/drill/' + targetId);
