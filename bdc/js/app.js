@@ -852,6 +852,11 @@ function viewPerformance() {
     <div class="tile"><span>Completion</span><b>${pctTxt(completion)}</b></div>
   </div>
 
+  <section class="card">
+    <div class="card-head"><h3>Court map</h3><span class="muted small">Makes / attempts from each spot in this range</span></div>
+    ${courtMapSVG(E.spotSummary(sess))}
+  </section>
+
   <div class="grid-2">
     <section class="card span-2-desk">
       <div class="card-head"><h3>Shooting analytics</h3><span class="muted small">Makes-and-attempts drills only</span></div>
@@ -1087,6 +1092,24 @@ function courtSVG() {
     ${spots}
   </svg></div>`;
 }
+// Court map coloured by make percentage. Spots with no attempts stay neutral.
+function courtMapSVG(stats) {
+  const spots = COURT_SPOTS.map(p => {
+    const x = stats[p.id];
+    const pct = x && x.attempts ? Math.round((x.makes / x.attempts) * 100) : null;
+    const tone = pct == null ? '' : pct >= 50 ? 'hot' : pct >= 35 ? 'warm' : 'cold';
+    return `<g class="court-spot ${tone}"><circle cx="${p.x}" cy="${p.y}" r="17"></circle>
+      <text x="${p.x}" y="${p.y + 4}" text-anchor="middle" class="court-val">${x && x.attempts ? pct + '%' : '–'}</text>
+      <text x="${p.x}" y="${p.y + 32}" text-anchor="middle">${esc(p.label)}${x && x.attempts ? ` ${x.makes}/${x.attempts}` : ''}</text></g>`;
+  }).join('');
+  return `<div class="court-wrap"><svg class="court" viewBox="0 0 300 260" role="img" aria-label="Court map of makes by spot">
+    <rect x="4" y="4" width="292" height="252" rx="6" class="court-line"></rect>
+    <path d="M4 150 H296" class="court-line"></path>
+    <path d="M34 4 V118 Q34 210 150 210 Q266 210 266 118 V4" class="court-line" fill="none"></path>
+    <rect x="110" y="4" width="80" height="60" class="court-line" fill="none"></rect>
+    ${spots}
+  </svg><p class="muted small">Green 50%+, gold 35–49%, red under 35%. Spots appear once you record attempts there.</p></div>`;
+}
 ACT['court-spot'] = d => {
   const sp = COURT_SPOTS.find(p => p.id === d.spot);
   if (!sp) return;
@@ -1106,7 +1129,7 @@ FORM['court-add'] = f => {
   const id = 'court-' + sp.id + '-' + shot.id;
   const name = `Court: ${sp.label} · ${shot.name}`;
   const drill = { id, name, cat: 'shooting', diff: 3, equip: 'Ball, hoop', mode: 'makes', sets: 1, target: reps, rest: 30,
-    partner: 'none', solo: '', shot: shot.id, zone: sp.zone, instr: `Shoot ${reps} ${shot.name.toLowerCase()} attempts from the ${sp.label.toLowerCase()} spot.`,
+    partner: 'none', solo: '', shot: shot.id, zone: sp.zone, spot: sp.id, instr: `Shoot ${reps} ${shot.name.toLowerCase()} attempts from the ${sp.label.toLowerCase()} spot.`,
     purpose: 'Court spot drill you built.', cues: [], prog: [], transfer: '', source: 'court' };
   DB.s.customDrills = DB.s.customDrills.filter(x => x.id !== id).concat([{ ...drill, createdAt: new Date().toISOString() }]);
   draft().blocks.push({ uid: uid(), drillId: id, sets: 1, target: reps, rest: 30, mode: 'makes', level: 0, why: 'Built from the court.' });

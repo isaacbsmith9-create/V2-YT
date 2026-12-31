@@ -508,3 +508,8 @@ input[type=checkbox] { accent-color: var(--gold); width: 18px; height: 18px; }
 .court-spot circle { fill: rgba(214,173,85,.18); stroke: #D6AD55; stroke-width: 1.5; }
 .court-spot:hover circle, .court-spot:focus circle { fill: #D6AD55; }
 .court-spot text { fill: #F3EBDD; font-size: 9px; font-weight: 600; pointer-events: none; }
+
+.court-spot.hot circle { fill: rgba(85,184,138,.35); stroke: #55B88A; }
+.court-spot.warm circle { fill: rgba(232,174,85,.35); stroke: #E8AE55; }
+.court-spot.cold circle { fill: rgba(227,107,107,.35); stroke: #E36B6B; }
+.court-spot .court-val { font-size: 11px; font-weight: 700; }

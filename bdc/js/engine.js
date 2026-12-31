@@ -183,6 +183,18 @@ const E = (() => {
     return out;
   }
 
+  // Makes and attempts per court spot (drills built from the court carry a `spot` id).
+  function spotSummary(sessions) {
+    const out = {};
+    sessions.forEach(s => s.blocks.forEach(b => {
+      const d = getDrill(b.drillId);
+      if (b.skipped || !d || !d.spot || b.mode !== 'makes' || !b.attempts) return;
+      const x = (out[d.spot] ||= { makes: 0, attempts: 0 });
+      x.makes += b.makes; x.attempts += b.attempts;
+    }));
+    return out;
+  }
+
   function shotPct(range, shot = null) {
     let m = 0, a = 0;
     sessionsIn(range).forEach(s => s.blocks.forEach(b => {
@@ -363,7 +375,7 @@ const E = (() => {
     categoryMinutes, priorityWeight, priorityRank, readinessToday, gameSoon,
     levelFor, adjustLevel, scaledTarget, progressionText, knowledgeFor,
     makeBlock, recommend, priorityGaps,
-    shotSummary, shotPct, shotPoints, spread, weeklyCounts, trendFor, insights, goalCurrent,
+    shotSummary, spotSummary, shotPct, shotPoints, spread, weeklyCounts, trendFor, insights, goalCurrent,
     guessCat, detectPlatform, analyzeText
   };
 })();
