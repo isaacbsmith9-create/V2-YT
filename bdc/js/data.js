@@ -43,6 +43,8 @@ const KNOWLEDGE_CATEGORIES = [
 
 const MODES = { makes: 'Makes / attempts', reps: 'Reps', time: 'Timed' };
 const PARTNER_LABELS = { none: 'No partner needed', optional: 'Partner optional', required: 'Partner required' };
+// Categories hidden from the skill picker and from generated workouts. Their drills stay in the library.
+const HIDDEN_CATS = ['basketball_iq', 'athletic'];
 const BUILT_IN_SOURCE = 'BDC built-in drill library';
 
 /* Drill fields

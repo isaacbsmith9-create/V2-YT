@@ -111,12 +111,13 @@ const E = (() => {
     const capped = budget <= 25;
 
     // opts.focus: array of up to 3 category ids; empty or 'all' means a full session.
-    const focusList = (Array.isArray(opts.focus) ? opts.focus : (opts.focus && opts.focus !== 'all' ? [opts.focus] : [])).slice(0, 3);
+    const focusList = (Array.isArray(opts.focus) ? opts.focus : (opts.focus && opts.focus !== 'all' ? [opts.focus] : []))
+      .filter(id => !HIDDEN_CATS.includes(id)).slice(0, 3);
     const focused = focusList.length > 0;
     const focusSet = new Set(focusList);
     const vol = categoryMinutes(win(14));
     const total = Object.values(vol).reduce((a, b) => a + b, 0);
-    const ranked = CATEGORIES.map(c => ({ id: c.id, score: priorityWeight(c.id) * (1 - (total ? (vol[c.id] || 0) / total : 0)) }))
+    const ranked = CATEGORIES.filter(c => !HIDDEN_CATS.includes(c.id)).map(c => ({ id: c.id, score: priorityWeight(c.id) * (1 - (total ? (vol[c.id] || 0) / total : 0)) }))
       .sort((a, b) => b.score - a.score).map(x => x.id);
 
     const last = DB.s.sessions[DB.s.sessions.length - 1];

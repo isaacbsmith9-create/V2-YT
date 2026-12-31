@@ -1045,7 +1045,7 @@ ACT['start-plan'] = () => { const p = ensurePlan(); startActive(p.name, p.blocks
 // Skill tiles: pick up to 3 skills to focus the session. None selected = full session.
 function skillPickerHTML(sel) {
   const vol = E.categoryMinutes(E.win(14));
-  const tiles = CATEGORIES.map(c => {
+  const tiles = CATEGORIES.filter(c => !HIDDEN_CATS.includes(c.id)).map(c => {
     const on = sel.includes(c.id);
     const count = E.allDrills().filter(x => x.cat === c.id).length;
     return `<button class="skill-tile ${on ? 'on' : ''}" data-act="skill-toggle" data-id="${c.id}" aria-pressed="${on}">
