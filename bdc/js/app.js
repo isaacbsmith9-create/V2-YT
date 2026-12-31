@@ -124,6 +124,7 @@ function render() {
       case 'train':
         if (r.sub === 'active') html = viewActive();
         else if (r.sub === 'complete') html = viewComplete();
+        else if (r.sub === 'summary') html = viewSummary();
         else html = viewBuilder();
         break;
       case 'library':
@@ -490,6 +491,33 @@ function viewActive() {
 }
 
 /* ---------- Train: completion ---------- */
+// Workout summary shown right after a session is saved.
+function viewSummary() {
+  const s = DB.s.sessions.find(x => x.id === DB.s.lastSessionId);
+  if (!s) return emptyState('No summary yet', 'Finish a workout to see its summary here.', [['Train', '#train', 'btn-gold']]);
+  const shot = E.shotSummary([s]);
+  const done = s.blocks.filter(b => !b.skipped && b.status !== 'skipped').length;
+  const rows = s.blocks.map(b => `<li><div class="row between"><b>${esc(b.name)}</b>
+      <span class="muted small">${b.skipped ? 'Skipped' : b.mode === 'makes' && b.attempts ? `${b.makes}/${b.attempts} · ${pctTxt(E.pctOf(b.makes, b.attempts))}` : `${b.setsDone}/${b.sets} spots`}</span></div></li>`).join('');
+  return `
+  <div class="page-head"><h1>Workout summary</h1><p>${esc(s.name)} · ${E.dayLabel(s.date)}</p></div>
+  <div class="tiles">
+    <div class="tile"><span>Drills done</span><b>${done}/${s.blocks.length}</b></div>
+    <div class="tile"><span>Shots</span><b>${shot.makes}/${shot.attempts}</b></div>
+    <div class="tile gold"><span>Shooting</span><b>${pctTxt(shot.pct)}</b></div>
+    <div class="tile"><span>Minutes</span><b>${Math.round(s.minutes || 0)}</b></div>
+  </div>
+  <section class="card">
+    <div class="card-head"><h3>Court map</h3><span class="muted small">Makes / attempts from each spot in this workout</span></div>
+    ${courtMapSVG(E.spotSummary([s]))}
+  </section>
+  <section class="card"><h3>Drills</h3><ul class="list-plain">${rows}</ul></section>
+  <div class="btn-row">
+    <a class="btn btn-gold" href="#home">Done</a>
+    <a class="btn btn-ghost" href="#train">Build another workout</a>
+  </div>`;
+}
+
 function viewComplete() {
   const a = DB.s.active;
   if (!a) return emptyState('Nothing to log', 'Start a workout first, then finish it here.', [['Train', '#train', 'btn-gold']]);
@@ -1562,8 +1590,9 @@ FORM['session-form'] = f => {
     };
   });
   const minutes = Math.round(blocks.reduce((s, b) => s + b.minutes, 0) * 10) / 10;
+  const sessionId = uid();
   DB.s.sessions.push({
-    id: uid(), date: new Date().toISOString(), name: a.name, startedAt: a.startedAt,
+    id: sessionId, date: new Date().toISOString(), name: a.name, startedAt: a.startedAt,
     elapsedMin: Math.round((Date.now() - a.startedAt) / 60000), minutes,
     blocks, difficulty: Number(f.get('difficulty')) || 3, rating: Number(f.get('rating')) || 3,
     notes: (f.get('notes') || '').trim(), easy: easyIds, hard: hardIds
@@ -1574,9 +1603,10 @@ FORM['session-form'] = f => {
   });
   DB.s.active = null;
   DB.s.todayPlan = null;
+  DB.s.lastSessionId = sessionId;
   DB.save();
   toast('Session saved. Future sessions adapt to it.');
-  go('home');
+  go('train-summary');
 };
 
 // Profile, goals, milestones, schedule
