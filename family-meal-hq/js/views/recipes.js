@@ -111,7 +111,7 @@
           </div>
         </div>
         <div class="btn-row end" style="margin-top:8px">
-          <a class="btn ghost" href="${formCtx.id ? '#/recipes/' + formCtx.id : '#/recipes'}">Cancel</a>
+          <a class="btn ghost" href="${formCtx.id ? '#recipes-' + formCtx.id : '#recipes'}">Cancel</a>
           <button class="btn primary" type="submit">${formCtx.id ? 'Save changes' : 'Save recipe'}</button>
         </div>
       </form>`;
@@ -184,12 +184,12 @@
   function libraryView() {
     const st = S.get();
     const actions = `
-      <a class="btn" href="#/recipes/import">${U.icon('upload')} Import</a>
-      <a class="btn primary" href="#/recipes/new">${U.icon('plus')} New recipe</a>`;
+      <a class="btn" href="#recipes-import">${U.icon('upload')} Import</a>
+      <a class="btn primary" href="#recipes-new">${U.icon('plus')} New recipe</a>`;
     if (!st.recipes.length) {
       return `${U.pageHead('Recipe library', 'Your family cookbook', 'Every dinner your family makes, in one place.', actions)}
         ${U.empty('book', 'No recipes yet', 'Add one by hand, paste a caption or recipe text, or upload a screenshot. You can also load a few starter dinners to explore.',
-          `<a class="btn primary" href="#/recipes/new">${U.icon('plus')} Add a recipe</a><a class="btn" href="#/recipes/import">Import</a><button class="btn ghost" data-act="starters:load">Load starter dinners</button>`)}`;
+          `<a class="btn primary" href="#recipes-new">${U.icon('plus')} Add a recipe</a><a class="btn" href="#recipes-import">Import</a><button class="btn ghost" data-act="starters:load">Load starter dinners</button>`)}`;
     }
     const cats = [...new Set(st.recipes.flatMap((r) => r.categories || []))].sort();
     return `
@@ -220,7 +220,7 @@
     }).sort((a, b) => a.name.localeCompare(b.name));
     if (!list.length) return `<div class="card" style="grid-column:1/-1"><p class="muted">No recipes match these filters.</p></div>`;
     return list.map((r) => `
-      <a class="card recipe-card" href="#/recipes/${r.id}" aria-label="${esc(r.name)}">
+      <a class="card recipe-card" href="#recipes-${r.id}" aria-label="${esc(r.name)}">
         <div style="position:relative">
           ${U.thumb(r)}
           ${r.favorite ? `<span class="fav-dot" aria-label="Favourite">${U.icon('star', 'filled')}</span>` : ''}
@@ -238,7 +238,7 @@
   function detailView(id) {
     const st = S.get();
     const r = S.recipe(id);
-    if (!r) return U.empty('alert', 'Recipe not found', 'It may have been deleted.', `<a class="btn" href="#/recipes">Back to library</a>`);
+    if (!r) return U.empty('alert', 'Recipe not found', 'It may have been deleted.', `<a class="btn" href="#recipes">Back to library</a>`);
     const base = r.servings || st.household.familySize || 4;
     const target = scale[r.id] || base;
     const factor = target / base;
@@ -246,10 +246,10 @@
 
     return `
       <div class="row between" style="margin-bottom:14px">
-        <a class="btn ghost sm" href="#/recipes">${U.icon('left')} Library</a>
+        <a class="btn ghost sm" href="#recipes">${U.icon('left')} Library</a>
         <div class="btn-row">
           <button class="icon-btn ${r.favorite ? 'on' : ''}" data-act="rec:fav" data-id="${r.id}" aria-pressed="${r.favorite}" aria-label="${r.favorite ? 'Remove favourite' : 'Add to favourites'}">${U.icon('star', r.favorite ? 'filled' : '')}</button>
-          <a class="btn sm" href="#/recipes/${r.id}/edit">${U.icon('edit')} Edit</a>
+          <a class="btn sm" href="#recipes-${r.id}-edit">${U.icon('edit')} Edit</a>
           <button class="btn sm" data-act="rec:dup" data-id="${r.id}">${U.icon('copy')} Duplicate</button>
           <button class="btn sm danger" data-act="rec:del" data-id="${r.id}">${U.icon('trash')} Delete</button>
         </div>
@@ -305,7 +305,7 @@
           <div class="card-head"><h2>${U.icon('cook')} Method</h2></div>
           ${r.instructions.length
             ? `<ol class="steps-list">${r.instructions.map((s) => `<li><span>${esc(s)}</span></li>`).join('')}</ol>`
-            : `<p class="muted small">No steps yet. <a href="#/recipes/${r.id}/edit">Add cooking instructions</a>.</p>`}
+            : `<p class="muted small">No steps yet. <a href="#recipes-${r.id}-edit">Add cooking instructions</a>.</p>`}
         </section>
       </div>
 
@@ -318,12 +318,12 @@
     if (formCtx.key !== key) {
       const r = key === 'new' ? null : S.recipe(route.args[0]);
       formCtx = { key, id: r ? r.id : null, image: r ? r.image : '', sourceUrl: r ? r.sourceUrl : '', createdAt: r ? r.createdAt : null, favorite: r ? r.favorite : false };
-      if (key !== 'new' && !r) return U.empty('alert', 'Recipe not found', 'It may have been deleted.', `<a class="btn" href="#/recipes">Back to library</a>`);
+      if (key !== 'new' && !r) return U.empty('alert', 'Recipe not found', 'It may have been deleted.', `<a class="btn" href="#recipes">Back to library</a>`);
     }
     const r = formCtx.id ? S.recipe(formCtx.id) : null;
     const model = r ? { ...r } : { ingredients: [], instructions: [], categories: [], tags: [] };
     return `
-      <div class="row" style="margin-bottom:12px"><a class="btn ghost sm" href="${formCtx.id ? '#/recipes/' + formCtx.id : '#/recipes'}">${U.icon('left')} Back</a></div>
+      <div class="row" style="margin-bottom:12px"><a class="btn ghost sm" href="${formCtx.id ? '#recipes-' + formCtx.id : '#recipes'}">${U.icon('left')} Back</a></div>
       ${U.pageHead('Recipe', formCtx.id ? 'Edit recipe' : 'New recipe', 'Everything is optional except the name and at least one ingredient.')}
       <section class="card" style="padding:22px">${recipeForm(model)}</section>`;
   }
@@ -368,7 +368,7 @@
         <div class="btn-row"><button class="btn primary" data-act="imp:extract" data-src="photo">${U.icon('sparkle')} Extract recipe</button></div>`,
       manual: `
         <p class="muted" style="margin-bottom:14px">Enter the recipe yourself with the full form.</p>
-        <a class="btn primary" href="#/recipes/new">${U.icon('plus')} Open the recipe form</a>`,
+        <a class="btn primary" href="#recipes-new">${U.icon('plus')} Open the recipe form</a>`,
     }[imp.tab];
     return `
       ${U.pageHead('Import', 'Import a recipe', 'Turn a caption, screenshot or text into a structured recipe. You review everything before it is saved.')}
@@ -380,7 +380,7 @@
       </section>`;
   }
 
-  // Routes: #/recipes, #/recipes/new, #/recipes/import, #/recipes/:id, #/recipes/:id/edit
+  // Routes: #recipes, #recipes-new, #recipes-import, #recipes/:id, #recipes/:id/edit
   F.views.recipes = function (route) {
     const sub = route.args[0];
     if (route.args[1] === 'edit') return formView({ args: [sub] });
@@ -460,7 +460,7 @@
       copy.createdAt = copy.updatedAt = Date.now();
       S.update((st) => st.recipes.push(copy));
       U.toast('Recipe duplicated');
-      location.hash = `#/recipes/${copy.id}/edit`;
+      location.hash = `#recipes-${copy.id}-edit`;
     },
     'rec:del': async (el) => {
       const r = S.recipe(el.dataset.id);
@@ -472,7 +472,7 @@
         Object.values(st.plans).forEach((p) => p.days.forEach((d, i) => { if (d === r.id) p.days[i] = null; }));
       });
       U.toast('Recipe deleted');
-      location.hash = '#/recipes';
+      location.hash = '#recipes';
     },
     'rec:plan': (el) => openDayChooser(el.dataset.id),
     'rec:planday': (el) => F.planner.assign(el.dataset.week, +el.dataset.day, el.dataset.recipe),
@@ -524,7 +524,7 @@
       imp = { key: '', tab: 'text', stage: 'pick', prefill: null, image: '' };
       formCtx = { key: '', id: null, image: '', sourceUrl: '', createdAt: null, favorite: false };
       U.toast('Recipe saved');
-      location.hash = `#/recipes/${id}`;
+      location.hash = `#recipes-${id}`;
     },
   });
 

@@ -56,7 +56,7 @@
             : 'Plan at least one dinner first. The list is built from the planner.',
           planned
             ? `<button class="btn primary" data-act="groc:build" data-week="${ws}">${U.icon('refresh')} Build from this week</button>`
-            : `<a class="btn primary" href="#/planner/${ws}">${U.icon('calendar')} Open planner</a>`)}`;
+            : `<a class="btn primary" href="#planner-${ws}">${U.icon('calendar')} Open planner</a>`)}`;
     }
     const items = g.items;
     const total = items.length;
@@ -150,7 +150,7 @@
       const names = r.ingredients.map((i) => i.name);
       const used = names.filter((n) => have.has(X.normName(n)));
       const pct = names.length ? Math.round((used.length / names.length) * 100) : 0;
-      return `<a class="item" href="#/recipes/${r.id}" style="color:inherit">
+      return `<a class="item" href="#recipes-${r.id}" style="color:inherit">
         <div class="body"><div class="nm">${U.esc(r.name)}</div>
           <div class="sub">${used.length ? 'Uses pantry: ' + used.map(U.esc).join(', ') : 'Nothing from the pantry yet'}</div></div>
         <span class="badge ${pct === 100 ? 'ok' : pct ? 'gold' : ''}">${pct}%</span></a>`;

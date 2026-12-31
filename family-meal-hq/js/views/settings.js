@@ -84,7 +84,7 @@
       if (!ok) return;
       S.reset();
       U.toast('All data erased');
-      location.hash = '#/home';
+      location.hash = '#home';
     },
   });
 
@@ -103,7 +103,7 @@
         try {
           S.importText(String(reader.result));
           U.toast('Backup imported');
-          location.hash = '#/home';
+          location.hash = '#home';
         } catch (err) {
           U.toast(err.message || 'Import failed.', 'error');
         }

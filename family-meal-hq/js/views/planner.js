@@ -72,7 +72,7 @@
     const list = st.recipes
       .filter((r) => !needle || r.name.toLowerCase().includes(needle) || r.ingredients.some((i) => i.name.toLowerCase().includes(needle)))
       .sort((a, b) => a.name.localeCompare(b.name));
-    if (!st.recipes.length) return U.empty('book', 'Your library is empty', 'Add a recipe first, then come back to plan it.', `<a class="btn primary" href="#/recipes/new">Add a recipe</a>`);
+    if (!st.recipes.length) return U.empty('book', 'Your library is empty', 'Add a recipe first, then come back to plan it.', `<a class="btn primary" href="#recipes-new">Add a recipe</a>`);
     if (!list.length) return `<p class="muted small">No recipes match "${U.esc(q)}".</p>`;
     const planned = new Set(S.plan(week).days.filter(Boolean));
     return list.map((r) => pickRow(r, planned.has(r.id) ? 'Already this week' : (r.categories || []).slice(0, 2).join(' · ') || 'Library', week, day)).join('');
@@ -205,7 +205,7 @@
           </div>
         </div>
         <div class="day-actions">
-          <a class="btn sm" href="#/recipes/${r.id}">${U.icon('book')} View</a>
+          <a class="btn sm" href="#recipes-${r.id}">${U.icon('book')} View</a>
           <button class="btn sm" data-act="plan:picker" data-week="${ws}" data-day="${i}">${U.icon('refresh')} Replace</button>
           <button class="btn sm" data-act="plan:move" data-week="${ws}" data-day="${i}">${U.icon('arrows')} Move</button>
           <button class="btn sm danger" data-act="plan:remove" data-week="${ws}" data-day="${i}">${U.icon('trash')} Remove</button>
@@ -229,10 +229,10 @@
     return `
       ${U.pageHead('Dinner planner', 'This week’s dinners', `${planned} of 7 nights planned · ${U.weekLabel(ws)}`,
         `<div class="week-nav">
-           <a class="icon-btn" href="#/planner/${U.addDays(ws, -7)}" aria-label="Previous week">${U.icon('left')}</a>
+           <a class="icon-btn" href="#planner-${U.addDays(ws, -7)}" aria-label="Previous week">${U.icon('left')}</a>
            <span class="label">${U.weekLabel(ws)}</span>
-           <a class="icon-btn" href="#/planner/${U.addDays(ws, 7)}" aria-label="Next week">${U.icon('right')}</a>
-           ${ws !== U.weekStartOf() ? `<a class="btn sm" href="#/planner">This week</a>` : ''}
+           <a class="icon-btn" href="#planner-${U.addDays(ws, 7)}" aria-label="Next week">${U.icon('right')}</a>
+           ${ws !== U.weekStartOf() ? `<a class="btn sm" href="#planner">This week</a>` : ''}
          </div>`)}
 
       <section class="card" style="margin-bottom:16px">
@@ -286,7 +286,7 @@
       const week = el.dataset.week;
       if (!S.plan(week).days.some(Boolean)) { U.toast('Plan at least one dinner first.', 'error'); return; }
       F.lists.build(week);
-      location.hash = '#/shopping';
+      location.hash = '#shopping';
     },
   });
   F.register('input', {

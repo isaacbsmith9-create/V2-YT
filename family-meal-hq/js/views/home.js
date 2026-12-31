@@ -18,8 +18,8 @@
         <h2 style="margin:8px 0 6px;font-size:1.35rem">Start with your family's favourite dinners</h2>
         <p class="muted" style="max-width:560px">Add recipes by hand, paste a caption or recipe text, or load a few starter dinners to see how the weekly planner, grocery list and pantry fit together.</p>
         <div class="btn-row" style="margin-top:18px">
-          <a class="btn primary" href="#/recipes/new">${U.icon('plus')} Add a recipe</a>
-          <a class="btn" href="#/recipes/import">${U.icon('upload')} Import a recipe</a>
+          <a class="btn primary" href="#recipes-new">${U.icon('plus')} Add a recipe</a>
+          <a class="btn" href="#recipes-import">${U.icon('upload')} Import a recipe</a>
           <button class="btn ghost" data-act="starters:load">${U.icon('sparkle')} Load starter dinners</button>
         </div>
       </section>`;
@@ -66,21 +66,21 @@
             <div class="muted tiny">${U.fmtShort(date)}</div>
           </div>
           ${r
-            ? `<a href="#/recipes/${r.id}" class="grow" style="font-weight:550;color:var(--white);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${U.esc(r.name)}</a>`
-            : `<a href="#/planner/${ws}" class="grow muted" style="font-style:italic">Open night · plan it</a>`}
+            ? `<a href="#recipes-${r.id}" class="grow" style="font-weight:550;color:var(--white);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${U.esc(r.name)}</a>`
+            : `<a href="#planner-${ws}" class="grow muted" style="font-style:italic">Open night · plan it</a>`}
         </li>`;
     }).join('');
 
     return `
       ${U.pageHead('Home', `${greeting()}, ${U.esc(st.household.name)}`, `${planned} of 7 dinners planned this week · ${U.weekLabel(ws)}`,
-        `<a class="btn" href="#/recipes/new">${U.icon('plus')} Add recipe</a><a class="btn primary" href="#/planner/${ws}">${U.icon('calendar')} Plan the week</a>`)}
+        `<a class="btn" href="#recipes-new">${U.icon('plus')} Add recipe</a><a class="btn primary" href="#planner-${ws}">${U.icon('calendar')} Plan the week</a>`)}
 
       <div class="grid two">
         <div class="stack" style="display:grid;gap:16px">
           <section class="card hero-card">
             <div class="kicker-row">
               <div class="eyebrow">Tonight · ${U.DAYS[todayIdx]}</div>
-              <a class="small muted" href="#/planner/${ws}">Planner →</a>
+              <a class="small muted" href="#planner-${ws}">Planner →</a>
             </div>
             ${tonight ? `
               <div class="row" style="margin-top:14px;align-items:center;gap:16px;flex-wrap:nowrap">
@@ -89,8 +89,8 @@
                   <h2 style="font-size:1.2rem">${U.esc(tonight.name)}</h2>
                   <div class="muted small">${R_time(tonight)} · serves ${tonight.servings || st.household.familySize}</div>
                   <div class="btn-row" style="margin-top:10px">
-                    <a class="btn sm" href="#/recipes/${tonight.id}">View recipe</a>
-                    <a class="btn sm ghost" href="#/shopping">Shopping</a>
+                    <a class="btn sm" href="#recipes-${tonight.id}">View recipe</a>
+                    <a class="btn sm ghost" href="#shopping">Shopping</a>
                   </div>
                 </div>
               </div>` : `
@@ -99,19 +99,19 @@
                   <h2 style="font-size:1.2rem">Nothing planned for tonight</h2>
                   <p class="muted small">Pick a dinner from your library or a suggestion.</p>
                 </div>
-                <a class="btn primary sm" href="#/planner/${ws}">${U.icon('plus')} Plan tonight</a>
+                <a class="btn primary sm" href="#planner-${ws}">${U.icon('plus')} Plan tonight</a>
               </div>`}
           </section>
 
           <section class="card">
-            <div class="card-head"><h2>${U.icon('calendar')} This week</h2><a class="small muted" href="#/planner/${ws}">Edit plan →</a></div>
+            <div class="card-head"><h2>${U.icon('calendar')} This week</h2><a class="small muted" href="#planner-${ws}">Edit plan →</a></div>
             <ul class="list-unstyled" style="list-style:none;margin:0;padding:0">${weekRows}</ul>
           </section>
         </div>
 
         <div class="stack" style="display:grid;gap:16px">
           <section class="card">
-            <div class="card-head"><h2>${U.icon('cart')} Shopping</h2><a class="small muted" href="#/shopping">Open list →</a></div>
+            <div class="card-head"><h2>${U.icon('cart')} Shopping</h2><a class="small muted" href="#shopping">Open list →</a></div>
             ${g ? `
               <div class="row progress-card" style="flex-wrap:nowrap">
                 <div class="ring" style="--p:${pct}">
@@ -131,7 +131,7 @@
           </section>
 
           <section class="card">
-            <div class="card-head"><h2>${U.icon('jar')} Pantry</h2><a class="small muted" href="#/pantry">Manage →</a></div>
+            <div class="card-head"><h2>${U.icon('jar')} Pantry</h2><a class="small muted" href="#pantry">Manage →</a></div>
             <div class="stats" style="grid-template-columns:repeat(3,1fr)">
               <div class="stat"><b>${st.pantry.length}</b><span>Items</span></div>
               <div class="stat ${low.length ? 'warn' : ''}"><b>${low.length}</b><span>Running low</span></div>
@@ -143,7 +143,7 @@
           </section>
 
           <section class="card">
-            <div class="card-head"><h2>${U.icon('sparkle')} Suggested dinners</h2><a class="small muted" href="#/planner/${ws}">More →</a></div>
+            <div class="card-head"><h2>${U.icon('sparkle')} Suggested dinners</h2><a class="small muted" href="#planner-${ws}">More →</a></div>
             ${suggestions.length ? `<div class="list">${suggestions.map((s) => `
               <div class="item" style="padding:10px 0">
                 ${U.thumb(s.recipe, 'sm')}
@@ -157,8 +157,8 @@
           </section>
 
           <section class="card">
-            <div class="card-head"><h2>${U.icon('star')} Recipe spotlight</h2><a class="small muted" href="#/recipes">Library →</a></div>
-            <a href="#/recipes/${spot.id}" style="color:inherit;display:block">
+            <div class="card-head"><h2>${U.icon('star')} Recipe spotlight</h2><a class="small muted" href="#recipes">Library →</a></div>
+            <a href="#recipes-${spot.id}" style="color:inherit;display:block">
               ${U.thumb(spot, 'lg')}
               <h3 style="margin-top:12px">${U.esc(spot.name)}</h3>
               <div class="muted small" style="margin-top:4px">${R_time(spot)}${spot.categories && spot.categories[0] ? ' · ' + U.esc(spot.categories[0]) : ''}</div>

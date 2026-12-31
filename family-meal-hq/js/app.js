@@ -16,22 +16,28 @@
   const PRIMARY_MOBILE = NAV.slice(0, 5);
   const MORE_MOBILE = NAV.slice(5);
 
+  // Hashes are plain names with dashes, e.g. #home, #planner-2026-12-28, #recipes-<id>, #recipes-<id>-edit.
+  // No slashes, so the artifact viewer passes them through unchanged.
   function route() {
-    const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map((p) => decodeURIComponent(p));
-    const name = parts[0] && F.views[parts[0]] ? parts[0] : 'home';
-    return { name, args: parts[0] && F.views[parts[0]] ? parts.slice(1) : [] };
+    const raw = decodeURIComponent(location.hash.replace(/^#/, ''));
+    const name = (raw.split('-')[0] || 'home');
+    if (!F.views[name]) return { name: 'home', args: [] };
+    const rest = raw.slice(name.length).replace(/^-/, '');
+    if (!rest) return { name, args: [] };
+    if (name === 'recipes' && rest.endsWith('-edit')) return { name, args: [rest.slice(0, -5), 'edit'] };
+    return { name, args: [rest] };
   }
 
   function buildNav() {
     document.getElementById('side-nav').innerHTML = NAV.map((n) =>
-      `<a class="nav-link" href="#/${n.id}" data-nav="${n.id}">${U.icon(n.icon)}<span>${n.label}</span></a>`).join('');
+      `<a class="nav-link" href="#${n.id}" data-nav="${n.id}">${U.icon(n.icon)}<span>${n.label}</span></a>`).join('');
     document.getElementById('bottom-nav').innerHTML = PRIMARY_MOBILE.map((n) =>
-      `<a href="#/${n.id}" data-nav="${n.id}" aria-label="${n.label}">${U.icon(n.icon)}<span>${n.label}</span></a>`).join('') +
+      `<a href="#${n.id}" data-nav="${n.id}" aria-label="${n.label}">${U.icon(n.icon)}<span>${n.label}</span></a>`).join('') +
       `<button data-act="more:toggle" aria-label="More sections" aria-expanded="false" id="more-btn">${U.icon('more')}<span>More</span></button>`;
     document.getElementById('more-sheet').innerHTML = `
       <div class="sheet" role="dialog" aria-label="More sections" style="width:100%;max-width:520px;margin:0 auto;align-self:flex-end">
         <div class="grab"></div>
-        ${MORE_MOBILE.map((n) => `<a href="#/${n.id}" data-nav-more="${n.id}">${U.icon(n.icon)} ${n.label}</a>`).join('')}
+        ${MORE_MOBILE.map((n) => `<a href="#${n.id}" data-nav-more="${n.id}">${U.icon(n.icon)} ${n.label}</a>`).join('')}
       </div>`;
     document.getElementById('side-foot').textContent = 'Plan. Cook. Enjoy.';
   }
@@ -52,7 +58,7 @@
       el.innerHTML = F.views[r.name](r);
     } catch (err) {
       console.error(err);
-      el.innerHTML = U.empty('alert', 'Something went wrong on this page', 'Your data is safe. Try going back to the home page.', '<a class="btn" href="#/home">Home</a>');
+      el.innerHTML = U.empty('alert', 'Something went wrong on this page', 'Your data is safe. Try going back to the home page.', '<a class="btn" href="#home">Home</a>');
     }
     if (lastHash !== location.hash) {
       window.scrollTo(0, 0);
