@@ -19,6 +19,7 @@ const SHOT_TYPES = [
   { id: 'off-dribble', name: 'Off the dribble' },
   { id: 'pull-up', name: 'Pull-up' },
   { id: 'transition', name: 'Transition' },
+  { id: 'fadeaway', name: 'Fadeaway' },
   { id: 'free-throw', name: 'Free throw' }
 ];
 
@@ -392,5 +393,23 @@ const BUILT_IN_DRILLS = [
   { id: 'sink-dribble-move', name: 'Sink Dribble into Move', cat: 'finishing', diff: 3, equip: 'Ball', mode: 'reps', sets: 3, target: 8, rest: 45, partner: 'none', solo: '', shot: null, zone: null,
     instr: 'Added from your workout screenshot (mid post moves). Add the cues and steps you want here.', purpose: 'Mid post move from your workout app. Also usable on the perimeter as a non-post move.', cues: [], prog: ['Slow, full control', 'Game speed', 'Game speed with a defender', 'Game speed, both hands'], transfer: '' },
   { id: 'sweep-into-fade', name: 'Sweep into Fade', cat: 'finishing', diff: 3, equip: 'Ball', mode: 'reps', sets: 3, target: 8, rest: 45, partner: 'none', solo: '', shot: null, zone: null,
-    instr: 'Added from your workout screenshot (mid post moves). Add the cues and steps you want here.', purpose: 'Mid post move from your workout app. Also usable on the perimeter as a non-post move.', cues: [], prog: ['Slow, full control', 'Game speed', 'Game speed with a defender', 'Game speed, both hands'], transfer: '' }
+    instr: 'Added from your workout screenshot (mid post moves). Add the cues and steps you want here.', purpose: 'Mid post move from your workout app. Also usable on the perimeter as a non-post move.', cues: [], prog: ['Slow, full control', 'Game speed', 'Game speed with a defender', 'Game speed, both hands'], transfer: '' },
+  { id: 'bump-run-fadeaway', name: 'Bump & Run Fadeaway', cat: 'shooting', diff: 3, equip: 'Ball', mode: 'makes', sets: 4, target: 6, rest: 60, partner: 'none', solo: '', shot: 'fadeaway', zone: 'mid',
+    instr: 'Added from your low post workout. Add the cues and steps you want here.', purpose: 'Low-post fadeaway used as a midrange shot. Good when the defender is on your back and you need space.', cues: [], prog: ['Slow, full control', 'Game speed', 'Game speed with a defender', 'Game speed, both hands'], transfer: '' },
+  { id: 'baseline-hooks', name: 'Baseline Hooks', cat: 'finishing', diff: 3, equip: 'Ball', mode: 'reps', sets: 3, target: 8, rest: 45, partner: 'none', solo: '', shot: null, zone: 'close',
+    instr: 'Added from your low post workout. Add the cues and steps you want here.', purpose: 'Hook shots from the baseline. A close finish when the defender is behind you.', cues: [], prog: ['Slow, full control', 'Game speed', 'Game speed with a defender', 'Game speed, both hands'], transfer: '' },
+  { id: 'flip-hooks', name: 'Flip Hooks', cat: 'finishing', diff: 3, equip: 'Ball', mode: 'reps', sets: 3, target: 8, rest: 45, partner: 'none', solo: '', shot: null, zone: 'close',
+    instr: 'Added from your low post workout. Add the cues and steps you want here.', purpose: 'Quick flip hook that gets the ball over the rim before a shot blocker arrives.', cues: [], prog: ['Slow, full control', 'Game speed', 'Game speed with a defender', 'Game speed, both hands'], transfer: '' },
+  { id: 'pound-pivot-hooks', name: 'Pound Pivot Hooks', cat: 'finishing', diff: 3, equip: 'Ball', mode: 'reps', sets: 3, target: 8, rest: 45, partner: 'none', solo: '', shot: null, zone: 'close',
+    instr: 'Added from your low post workout. Add the cues and steps you want here.', purpose: 'Pivot into a hook after a pound dribble. A close finish off a dribble.', cues: [], prog: ['Slow, full control', 'Game speed', 'Game speed with a defender', 'Game speed, both hands'], transfer: '' },
+  { id: 'bump-quick-hook', name: 'Bump Quick Hook', cat: 'finishing', diff: 3, equip: 'Ball', mode: 'reps', sets: 3, target: 8, rest: 45, partner: 'none', solo: '', shot: null, zone: 'close',
+    instr: 'Added from your low post workout. Add the cues and steps you want here.', purpose: 'Quick hook after a bump on the defender. A close finish.', cues: [], prog: ['Slow, full control', 'Game speed', 'Game speed with a defender', 'Game speed, both hands'], transfer: '' },
+  { id: 'drop-step', name: 'Drop Step', cat: 'finishing', diff: 3, equip: 'Ball', mode: 'reps', sets: 3, target: 8, rest: 45, partner: 'none', solo: '', shot: null, zone: 'close',
+    instr: 'Added from your low post workout. Add the cues and steps you want here.', purpose: 'Step back and through to the rim. A close finish that creates space.', cues: [], prog: ['Slow, full control', 'Game speed', 'Game speed with a defender', 'Game speed, both hands'], transfer: '' },
+  { id: 'drop-spin', name: 'Drop Spin', cat: 'finishing', diff: 3, equip: 'Ball', mode: 'reps', sets: 3, target: 8, rest: 45, partner: 'none', solo: '', shot: null, zone: 'close',
+    instr: 'Added from your low post workout. Add the cues and steps you want here.', purpose: 'Spin off a drop step to finish at the rim.', cues: [], prog: ['Slow, full control', 'Game speed', 'Game speed with a defender', 'Game speed, both hands'], transfer: '' },
+  { id: 'quick-spin', name: 'Quick Spin', cat: 'finishing', diff: 3, equip: 'Ball', mode: 'reps', sets: 3, target: 8, rest: 45, partner: 'none', solo: '', shot: null, zone: 'close',
+    instr: 'Added from your low post workout. Add the cues and steps you want here.', purpose: 'Fast spin to the rim. A close finish when the defender is tight.', cues: [], prog: ['Slow, full control', 'Game speed', 'Game speed with a defender', 'Game speed, both hands'], transfer: '' },
+  { id: 'settle-spin', name: 'Settle Spin', cat: 'finishing', diff: 3, equip: 'Ball', mode: 'reps', sets: 3, target: 8, rest: 45, partner: 'none', solo: '', shot: null, zone: 'close',
+    instr: 'Added from your low post workout. Add the cues and steps you want here.', purpose: 'Spin that settles into the shot. A close finish off a pivot.', cues: [], prog: ['Slow, full control', 'Game speed', 'Game speed with a defender', 'Game speed, both hands'], transfer: '' }
 ];
