@@ -301,12 +301,10 @@ function viewBuilder() {
       <label>Workout name<input class="input" value="${esc(d.name)}" data-chg="draft-name" placeholder="e.g. Guard shooting day"></label>
       <label>Available time<select class="input" data-chg="draft-meta" data-f="minutes">
         ${[30, 45, 60, 75, 90, 120].map(m => `<option value="${m}" ${d.minutes == m ? 'selected' : ''}>${m} min</option>`).join('')}</select></label>
-      <label>Focus<select class="input" data-chg="draft-meta" data-f="focus">
-        <option value="all" ${d.focus === 'all' ? 'selected' : ''}>Full session (recommended)</option>
-        ${CATEGORIES.map(c => `<option value="${c.id}" ${d.focus === c.id ? 'selected' : ''}>${c.name}</option>`).join('')}</select></label>
     </div>
+    ${skillPickerHTML(d.skills || [])}
     <div class="btn-row">
-      <button class="btn btn-gold" data-act="draft-gen">${svg('refresh')} Generate session</button>
+      <button class="btn btn-gold" data-act="draft-gen">${svg('refresh')} Build workout</button>
       <button class="btn btn-ghost" data-act="draft-add-open">${svg('plus')} Add drill</button>
     </div>
   </section>
@@ -1044,10 +1042,34 @@ ACT['plan-new'] = () => { DB.s.todayPlan = null; DB.save(); render(); toast('New
 ACT['start-plan'] = () => { const p = ensurePlan(); startActive(p.name, p.blocks); };
 
 // Builder
+// Skill tiles: pick up to 3 skills to focus the session. None selected = full session.
+function skillPickerHTML(sel) {
+  const vol = E.categoryMinutes(E.win(14));
+  const tiles = CATEGORIES.map(c => {
+    const on = sel.includes(c.id);
+    const count = E.allDrills().filter(x => x.cat === c.id).length;
+    return `<button class="skill-tile ${on ? 'on' : ''}" data-act="skill-toggle" data-id="${c.id}" aria-pressed="${on}">
+      <span class="skill-tag">${on ? '✓ Selected' : count + ' drills'}</span>
+      <b>${esc(c.name)}</b>
+      <span class="skill-sub">${Math.round(vol[c.id] || 0)} min in 14 days</span></button>`;
+  }).join('');
+  const msg = sel.length ? `${sel.length} of 3 selected` : 'Select up to 3 skills, or leave empty for a full session';
+  return `<div class="card-head"><h3>Choose skills to focus on</h3><span class="muted small">${msg}</span></div>
+    <div class="skill-grid">${tiles}</div>`;
+}
+ACT['skill-toggle'] = d => {
+  const dr = draft();
+  dr.skills = dr.skills || [];
+  const i = dr.skills.indexOf(d.id);
+  if (i >= 0) dr.skills.splice(i, 1);
+  else if (dr.skills.length >= 3) return toast('Pick up to 3 skills. Tap one to remove it.');
+  else dr.skills.push(d.id);
+  DB.save(); render();
+};
 ACT['draft-gen'] = () => {
   const d = draft();
   const gen = () => {
-    const p = E.recommend({ minutes: d.minutes, focus: d.focus });
+    const p = E.recommend({ minutes: d.minutes, focus: d.skills || [] });
     d.blocks = p.blocks;
     if (!d.name) d.name = p.name;
     DB.save(); render();

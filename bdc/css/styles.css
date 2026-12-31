@@ -513,3 +513,12 @@ input[type=checkbox] { accent-color: var(--gold); width: 18px; height: 18px; }
 .court-spot.warm circle { fill: rgba(232,174,85,.35); stroke: #E8AE55; }
 .court-spot.cold circle { fill: rgba(227,107,107,.35); stroke: #E36B6B; }
 .court-spot .court-val { font-size: 11px; font-weight: 700; }
+
+/* Skill tiles */
+.skill-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0 16px; }
+.skill-tile { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; text-align: left; padding: 14px; min-height: 96px; background: var(--surface-2); color: var(--ivory); border: 1px solid var(--border); border-top: 3px solid var(--gold); border-radius: var(--radius-sm); cursor: pointer; font: inherit; }
+.skill-tile b { font-size: 15px; letter-spacing: .02em; text-transform: uppercase; }
+.skill-tile .skill-sub, .skill-tile .skill-tag { font-size: 12px; color: var(--muted); }
+.skill-tile .skill-tag { margin-top: auto; }
+.skill-tile.on { background: var(--gold); color: #111214; border-top-color: var(--ivory); }
+.skill-tile.on .skill-sub, .skill-tile.on .skill-tag { color: #111214; }

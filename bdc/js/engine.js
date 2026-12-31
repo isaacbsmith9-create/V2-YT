@@ -110,7 +110,10 @@ const E = (() => {
     if (r && r.fatigue >= 4) { budget = Math.min(budget, 25); notes.push(`Fatigue logged at ${r.fatigue}/5 today: volume reduced.`); }
     const capped = budget <= 25;
 
-    const focus = opts.focus && opts.focus !== 'all' ? opts.focus : null;
+    // opts.focus: array of up to 3 category ids; empty or 'all' means a full session.
+    const focusList = (Array.isArray(opts.focus) ? opts.focus : (opts.focus && opts.focus !== 'all' ? [opts.focus] : [])).slice(0, 3);
+    const focused = focusList.length > 0;
+    const focusSet = new Set(focusList);
     const vol = categoryMinutes(win(14));
     const total = Object.values(vol).reduce((a, b) => a + b, 0);
     const ranked = CATEGORIES.map(c => ({ id: c.id, score: priorityWeight(c.id) * (1 - (total ? (vol[c.id] || 0) / total : 0)) }))
@@ -124,12 +127,12 @@ const E = (() => {
     const used = new Set();
 
     // Shooting block (first, top priority)
-    if (!focus || focus === 'shooting') {
+    if (!focused || focusSet.has('shooting')) {
       const count = capped ? 3 : 7;
       const shot = shootingBlocks(lastIds, recent, count);
       shot.forEach(b => used.add(b.drillId));
       blocks.push(...shot);
-      if (focus === 'shooting') {
+      if (focusList.length === 1 && focusSet.has('shooting')) {
         return finishPlan(blocks, 'Shooting session', budget, ranked, ['shooting'], notes);
       }
     }
@@ -137,7 +140,7 @@ const E = (() => {
     // Other categories share the rest of the time
     const shootMin = blocks.reduce((a, b) => a + blockMinutes(b), 0);
     const remaining = Math.max(10, budget - shootMin);
-    const others = focus ? [focus] : ranked.filter(id => id !== 'shooting').slice(0, budget >= 45 ? 3 : 2);
+    const others = focused ? focusList.filter(id => id !== 'shooting') : ranked.filter(id => id !== 'shooting').slice(0, budget >= 45 ? 3 : 2);
     others.forEach(catId => {
       const secBudget = remaining * 60 / others.length;
       const perCat = secBudget > 900 ? 2 : 1;
@@ -149,7 +152,8 @@ const E = (() => {
       picks.forEach(({ d }) => { used.add(d.id); blocks.push(makeBlock(d, secBudget / picks.length)); });
     });
 
-    return finishPlan(blocks, focus ? `${catName(focus)} focus` : 'Recommended session', budget, ranked, [...(focus ? [focus] : ['shooting']), ...others], notes);
+    const label = focused ? focusList.map(catName).join(' + ') : 'Recommended session';
+    return finishPlan(blocks, label, budget, ranked, focused ? focusList : ['shooting', ...others], notes);
   }
 
   function finishPlan(blocks, name, budget, ranked, chosen, notes) {
