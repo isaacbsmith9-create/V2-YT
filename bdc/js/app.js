@@ -346,7 +346,7 @@ function blockRow(b, i, n) {
         <button class="icon-btn" data-act="draft-move" data-i="${i}" data-dir="-1" aria-label="Move up" ${i === 0 ? 'disabled' : ''}>${svg('up')}</button>
         <button class="icon-btn" data-act="draft-move" data-i="${i}" data-dir="1" aria-label="Move down" ${i === n - 1 ? 'disabled' : ''}>${svg('down')}</button>
         <button class="icon-btn" data-act="draft-regen" data-i="${i}" aria-label="Regenerate this drill">${svg('refresh')}</button>
-        <button class="icon-btn" data-act="draft-sub" data-i="${i}" aria-label="Substitute">${svg('swap')}</button>
+        <button class="btn btn-ghost sm" data-act="draft-sub" data-i="${i}" aria-label="Swap this drill">${svg('swap')} Swap</button>
         <button class="icon-btn" data-act="draft-remove" data-i="${i}" aria-label="Remove">${svg('x')}</button>
       </div>
     </div>
@@ -473,7 +473,7 @@ function viewActive() {
     <div class="btn-row between-row">
       <button class="btn btn-ghost sm" data-act="act-skip">Skip drill</button>
       <button class="btn btn-ghost sm" data-act="act-done-early">Mark drill done</button>
-      <button class="btn btn-ghost sm" data-act="act-sub">Substitute</button>
+      <button class="btn btn-ghost sm" data-act="act-sub">${svg('swap')} Swap</button>
       <button class="btn btn-ghost sm" data-act="act-edit">Edit spots</button>
     </div>
   </section>
