@@ -181,7 +181,7 @@ function viewHome() {
     const d = E.getDrill(b.drillId);
     return `<li><span class="num">${i + 1}</span><div class="li-main">
       <div class="li-name">${esc(d ? d.name : 'Removed drill')}</div>
-      <div class="li-meta">${catName(d ? d.cat : '')} · ${b.sets} sets × ${b.target} ${unitLabel(b.mode)} · rest ${b.rest}s</div></div></li>`;
+      <div class="li-meta">${catName(d ? d.cat : '')} · ${b.sets} spots × ${b.target} ${unitLabel(b.mode)} · rest ${b.rest}s</div></div></li>`;
   }).join('');
   const whys = plan.blocks.map(b => {
     const d = E.getDrill(b.drillId);
@@ -311,6 +311,11 @@ function viewBuilder() {
   </section>
 
   <section class="card">
+    <div class="card-head"><h3>Build from the court</h3><span class="muted small">Tap a spot, choose the shot and reps</span></div>
+    ${courtSVG()}
+  </section>
+
+  <section class="card">
     <div class="card-head"><h3>Drills</h3><span class="muted small">${d.blocks.length} drills · ~${est} min est.</span></div>
     <div class="blocks">${rows}</div>
     <div class="btn-row sticky">
@@ -346,9 +351,9 @@ function blockRow(b, i, n) {
       </div>
     </div>
     <div class="block-fields">
-      <div class="field"><span>Sets</span>
-        <div class="stepper"><button data-act="draft-sets" data-i="${i}" data-d="-1" aria-label="Fewer sets">−</button><b>${b.sets}</b><button data-act="draft-sets" data-i="${i}" data-d="1" aria-label="More sets">+</button></div></div>
-      <label class="field"><span>${unitLabel(b.mode)} / set</span><input class="input sm" type="number" min="1" value="${b.target}" data-chg="draft-field" data-i="${i}" data-f="target"></label>
+      <div class="field"><span>Spots</span>
+        <div class="stepper"><button data-act="draft-sets" data-i="${i}" data-d="-1" aria-label="Fewer spots">−</button><b>${b.sets}</b><button data-act="draft-sets" data-i="${i}" data-d="1" aria-label="More sets">+</button></div></div>
+      <label class="field"><span>${unitLabel(b.mode)} / spot</span><input class="input sm" type="number" min="1" value="${b.target}" data-chg="draft-field" data-i="${i}" data-f="target"></label>
       <label class="field"><span>Rest (sec)</span><input class="input sm" type="number" min="0" value="${b.rest}" data-chg="draft-field" data-i="${i}" data-f="rest"></label>
     </div>
     ${b.why ? `<details class="why"><summary>Why this drill</summary><p>${esc(b.why)}</p></details>` : ''}
@@ -400,7 +405,7 @@ function viewActive() {
   const elapsed = Math.round((Date.now() - a.startedAt) / 60000);
   const header = `
     <div class="active-bar">
-      <div><b>${esc(a.name)}</b><div class="muted small">${elapsed} min elapsed · ${finished} of ${total} drills · ${completion}% of sets complete</div></div>
+      <div><b>${esc(a.name)}</b><div class="muted small">${elapsed} min elapsed · ${finished} of ${total} drills · ${completion}% of spots complete</div></div>
       <div class="progress wide"><div style="width:${completion}%"></div></div>
     </div>`;
 
@@ -435,7 +440,7 @@ function viewActive() {
     const t = a.timer && a.timer.kind === 'set' ? a.timer : null;
     controls = t
       ? `<div class="countdown" id="countdown" data-end="${t.end}">${fmtSec(Math.ceil((t.end - Date.now()) / 1000))}</div>`
-      : `<div class="btn-row center"><button class="btn btn-ghost btn-xl" data-act="act-set-timer">Start ${cur.target}s set timer</button></div>`;
+      : `<div class="btn-row center"><button class="btn btn-ghost btn-xl" data-act="act-set-timer">Start ${cur.target}s spot timer</button></div>`;
   }
 
   const restRunning = a.timer && a.timer.kind === 'rest';
@@ -452,11 +457,11 @@ function viewActive() {
       <span class="muted small">Drill ${idx + 1} of ${total}</span>
     </div>
     <h2 class="active-title">${esc(cur.name)}</h2>
-    <div class="set-line">Set <b>${Math.min(cur.setsDone + 1, cur.sets)}</b> of ${cur.sets} · target <b>${cur.target} ${unitLabel(cur.mode)}</b> per set${cur.level ? ` · level ${cur.level > 0 ? '+' : ''}${cur.level}` : ''}</div>
+    <div class="set-line">Spot <b>${Math.min(cur.setsDone + 1, cur.sets)}</b> of ${cur.sets} · target <b>${cur.target} ${unitLabel(cur.mode)}</b> per spot${cur.level ? ` · level ${cur.level > 0 ? '+' : ''}${cur.level}` : ''}</div>
     ${cur.mode === 'makes' ? `<div class="muted small">Progression: ${esc(cur.prog[clamp(cur.level, 0, Math.max(0, cur.prog.length - 1))] || '')}</div>` : ''}
     ${controls}
     <div class="btn-row center">
-      <button class="btn btn-gold btn-xl" data-act="act-set-done">Complete set ${Math.min(cur.setsDone + 1, cur.sets)}/${cur.sets}</button>
+      <button class="btn btn-gold btn-xl" data-act="act-set-done">Complete spot ${Math.min(cur.setsDone + 1, cur.sets)}/${cur.sets}</button>
     </div>
     ${restBlock}
     <details class="instr" open>
@@ -469,7 +474,7 @@ function viewActive() {
       <button class="btn btn-ghost sm" data-act="act-skip">Skip drill</button>
       <button class="btn btn-ghost sm" data-act="act-done-early">Mark drill done</button>
       <button class="btn btn-ghost sm" data-act="act-sub">Substitute</button>
-      <button class="btn btn-ghost sm" data-act="act-edit">Edit sets</button>
+      <button class="btn btn-ghost sm" data-act="act-edit">Edit spots</button>
     </div>
   </section>
 
@@ -496,7 +501,7 @@ function viewComplete() {
       <div class="row between"><div><b>${esc(b.name)}</b><div class="muted small">${catName(b.cat)} · planned ${b.sets} × ${b.target} ${unitLabel(b.mode)}</div></div>
         ${badge(b.status === 'pending' ? 'Not reached' : b.status, b.status === 'done' ? 'ok' : 'muted')}</div>
       <div class="form-grid tight">
-        <label>Sets done<input class="input sm" type="number" min="0" max="${b.sets}" name="sets_${i}" value="${Math.min(b.setsDone, b.sets)}"></label>
+        <label>Spots done<input class="input sm" type="number" min="0" max="${b.sets}" name="sets_${i}" value="${Math.min(b.setsDone, b.sets)}"></label>
         ${mk ? `<label>Makes<input class="input sm" type="number" min="0" name="makes_${i}" value="${b.makes}"></label>
         <label>Attempts<input class="input sm" type="number" min="0" name="attempts_${i}" value="${b.attempts}"></label>` : ''}
         ${b.mode === 'reps' ? `<label>Total reps<input class="input sm" type="number" min="0" name="reps_${i}" value="${b.reps}"></label>` : ''}
@@ -576,7 +581,7 @@ function viewDrill(id) {
       <h3>Prescription</h3>
       <dl class="spec">
         <dt>Mode</dt><dd>${esc(MODES[d.mode])}</dd>
-        <dt>Sets × target</dt><dd>${d.sets} × ${d.target} ${unitLabel(d.mode)}</dd>
+        <dt>Spots × target</dt><dd>${d.sets} × ${d.target} ${unitLabel(d.mode)}</dd>
         <dt>Rest</dt><dd>${d.rest} s</dd>
         <dt>Equipment</dt><dd>${esc(d.equip || 'None listed')}</dd>
         <dt>Partner</dt><dd>${esc(PARTNER_LABELS[d.partner] || '')}</dd>
@@ -617,8 +622,8 @@ function viewDrillForm(id) {
     <label>Category${sel('cat', CATEGORIES.map(c => [c.id, c.name]), v('cat', 'shooting'))}</label>
     <label>Difficulty (1–5)${sel('diff', [1, 2, 3, 4, 5].map(n => [n, n]), v('diff', 3))}</label>
     <label>Mode${sel('mode', Object.entries(MODES), v('mode', 'makes'))}</label>
-    <label>Sets<input class="input" type="number" name="sets" min="1" max="20" value="${v('sets', 4)}"></label>
-    <label>Target per set (attempts, reps or seconds)<input class="input" type="number" name="target" min="1" value="${v('target', 8)}"></label>
+    <label>Spots<input class="input" type="number" name="sets" min="1" max="20" value="${v('sets', 4)}"></label>
+    <label>Target per spot (attempts, reps or seconds)<input class="input" type="number" name="target" min="1" value="${v('target', 8)}"></label>
     <label>Rest (seconds)<input class="input" type="number" name="rest" min="0" value="${v('rest', 45)}"></label>
     <label>Partner${sel('partner', Object.entries(PARTNER_LABELS), v('partner', 'none'))}</label>
     <label>Shot type${sel('shot', [['', 'Not a shot drill'], ...SHOT_TYPES.map(s => [s.id, s.name])], v('shot', ''))}</label>
@@ -731,9 +736,9 @@ function viewVideoRecord(id) {
       <input class="input" name="dn_${i}" value="${esc(d.name)}">
       <div class="form-grid tight">
         <label>Category<select class="input sm" name="dc_${i}">${CATEGORIES.map(c => `<option value="${c.id}" ${c.id === d.cat ? 'selected' : ''}>${c.name}</option>`).join('')}</select></label>
-        <label>Sets<input class="input sm" type="number" min="1" name="ds_${i}" value="${d.sets ?? ''}"></label>
-        <label>Reps / set<input class="input sm" type="number" min="1" name="dr_${i}" value="${d.reps ?? ''}"></label>
-        <label>Seconds / set<input class="input sm" type="number" min="1" name="dsec_${i}" value="${d.seconds ?? ''}"></label>
+        <label>Spots<input class="input sm" type="number" min="1" name="ds_${i}" value="${d.sets ?? ''}"></label>
+        <label>Reps / spot<input class="input sm" type="number" min="1" name="dr_${i}" value="${d.reps ?? ''}"></label>
+        <label>Seconds / spot<input class="input sm" type="number" min="1" name="dsec_${i}" value="${d.seconds ?? ''}"></label>
         <label>Difficulty 1–5<input class="input sm" type="number" min="1" max="5" name="dd_${i}" value="${d.diff ?? ''}"></label>
         <label>Equipment<input class="input sm" name="de_${i}" value="${esc(d.equip || '')}"></label>
       </div>
@@ -1050,6 +1055,64 @@ ACT['draft-sub-pick'] = d => {
   dr.blocks[i] = makeBlockFromDrill(nd);
   closeModal(); DB.save(); render();
 };
+// Half-court spots: id, label, zone (drives the three/mid/close bucket used in analytics).
+const COURT_SPOTS = [
+  { id: 'corner-l', label: 'Corner L', x: 28,  y: 200, zone: 'three' },
+  { id: 'wing-l',   label: 'Wing L',   x: 52,  y: 140, zone: 'three' },
+  { id: 'top',      label: 'Top',      x: 150, y: 130, zone: 'three' },
+  { id: 'ft-line',  label: 'FT Line',  x: 150, y: 66,  zone: 'mid' },
+  { id: 'deep-l',   label: 'Deep L',   x: 44,  y: 62,  zone: 'three' },
+  { id: 'deep-r',   label: 'Deep R',   x: 256, y: 62,  zone: 'three' },
+  { id: 'wing-r',   label: 'Wing R',   x: 248, y: 140, zone: 'three' },
+  { id: 'corner-r', label: 'Corner R', x: 272, y: 200, zone: 'three' },
+  { id: 'elbow-l',  label: 'Elbow L',  x: 88,  y: 92,  zone: 'mid' },
+  { id: 'elbow-r',  label: 'Elbow R',  x: 212, y: 92,  zone: 'mid' },
+  { id: 'block-l',  label: 'Block L',  x: 80,  y: 30,  zone: 'close' },
+  { id: 'block-r',  label: 'Block R',  x: 220, y: 30,  zone: 'close' }
+];
+function courtSVG() {
+  const spots = COURT_SPOTS.map(p => `
+    <g class="court-spot" data-act="court-spot" data-spot="${p.id}" role="button" tabindex="0" aria-label="${p.label}">
+      <circle cx="${p.x}" cy="${p.y}" r="15"></circle>
+      <text x="${p.x}" y="${p.y + 30}" text-anchor="middle">${p.label}</text>
+    </g>`).join('');
+  return `<div class="court-wrap"><svg class="court" viewBox="0 0 300 260" role="img" aria-label="Half court. Tap a spot to add a shot.">
+    <rect x="4" y="4" width="292" height="252" rx="6" class="court-line"></rect>
+    <path d="M4 150 H296" class="court-line"></path>
+    <path d="M34 4 V118 Q34 210 150 210 Q266 210 266 118 V4" class="court-line" fill="none"></path>
+    <rect x="110" y="4" width="80" height="60" class="court-line" fill="none"></rect>
+    <circle cx="150" cy="58" r="8" class="court-line" fill="none"></circle>
+    <path d="M122 30 H178" class="court-line"></path>
+    <path d="M28 200 V258 M272 200 V258" class="court-line"></path>
+    ${spots}
+  </svg></div>`;
+}
+ACT['court-spot'] = d => {
+  const sp = COURT_SPOTS.find(p => p.id === d.spot);
+  if (!sp) return;
+  openModal(`<h3>${esc(sp.label)} · ${sp.zone === 'three' ? 'Three' : sp.zone === 'mid' ? 'Mid-range' : 'Close'}</h3>
+    <form data-form="court-add" class="form-grid">
+      <input type="hidden" name="spot" value="${sp.id}">
+      <label>Shot<select class="input" name="shot">${SHOT_TYPES.map(t => `<option value="${t.id}">${t.name}</option>`).join('')}</select></label>
+      <label>Reps (attempts)<input class="input" type="number" name="reps" min="1" max="200" value="10"></label>
+      <div class="btn-row"><button class="btn btn-gold" type="submit">Add to workout</button><button class="btn btn-ghost" type="button" data-act="modal-close">Cancel</button></div>
+    </form>`);
+};
+FORM['court-add'] = f => {
+  const sp = COURT_SPOTS.find(p => p.id === f.get('spot'));
+  if (!sp) return;
+  const shot = SHOT_TYPES.find(t => t.id === f.get('shot')) || SHOT_TYPES[0];
+  const reps = clamp(Number(f.get('reps')) || 10, 1, 200);
+  const id = 'court-' + sp.id + '-' + shot.id;
+  const name = `Court: ${sp.label} · ${shot.name}`;
+  const drill = { id, name, cat: 'shooting', diff: 3, equip: 'Ball, hoop', mode: 'makes', sets: 1, target: reps, rest: 30,
+    partner: 'none', solo: '', shot: shot.id, zone: sp.zone, instr: `Shoot ${reps} ${shot.name.toLowerCase()} attempts from the ${sp.label.toLowerCase()} spot.`,
+    purpose: 'Court spot drill you built.', cues: [], prog: [], transfer: '', source: 'court' };
+  DB.s.customDrills = DB.s.customDrills.filter(x => x.id !== id).concat([{ ...drill, createdAt: new Date().toISOString() }]);
+  draft().blocks.push({ uid: uid(), drillId: id, sets: 1, target: reps, rest: 30, mode: 'makes', level: 0, why: 'Built from the court.' });
+  closeModal(); DB.save(); render();
+  toast(`Added ${sp.label}, ${shot.name.toLowerCase()}, ${reps} attempts.`);
+};
 ACT['draft-add-open'] = () => {
   openModal(`<div class="row between"><h3>Add a drill</h3><button class="icon-btn" data-act="modal-close" aria-label="Close">${svg('x')}</button></div>
     ${pickerHTML(E.allDrills(), 'draft-add-pick')}`);
@@ -1168,8 +1231,8 @@ ACT['act-edit'] = () => {
   if (!b) return;
   openModal(`<div class="row between"><h3>Edit ${esc(b.name)}</h3><button class="icon-btn" data-act="modal-close" aria-label="Close">${svg('x')}</button></div>
     <form class="form-grid tight" data-form="act-edit-form">
-      <label>Sets<input class="input" type="number" min="1" name="sets" value="${b.sets}"></label>
-      <label>${unitLabel(b.mode)} / set<input class="input" type="number" min="1" name="target" value="${b.target}"></label>
+      <label>Spots<input class="input" type="number" min="1" name="sets" value="${b.sets}"></label>
+      <label>${unitLabel(b.mode)} / spot<input class="input" type="number" min="1" name="target" value="${b.target}"></label>
       <label>Rest (sec)<input class="input" type="number" min="0" name="rest" value="${b.rest}"></label>
       <div class="btn-row span-2"><button class="btn btn-gold" type="submit">Apply</button></div>
     </form>`);
@@ -1622,7 +1685,7 @@ setInterval(() => {
   if (left === 0) {
     const kind = a.timer.kind;
     a.timer = null; DB.save();
-    toast(kind === 'rest' ? 'Rest over. Next set.' : 'Set time up.');
+    toast(kind === 'rest' ? 'Rest over. Next spot.' : 'Spot time up.');
     render();
   }
 }, 250);
