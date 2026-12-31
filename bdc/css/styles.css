@@ -522,3 +522,57 @@ input[type=checkbox] { accent-color: var(--gold); width: 18px; height: 18px; }
 .skill-tile .skill-tag { margin-top: auto; }
 .skill-tile.on { background: var(--gold); color: #111214; border-top-color: var(--ivory); }
 .skill-tile.on .skill-sub, .skill-tile.on .skill-tag { color: #111214; }
+
+/* =========================================================
+   Visual refresh: bolder type, gold accents, sharper cards.
+   Same black / gold / ivory palette. Remove this block to revert.
+   ========================================================= */
+:root {
+  --display: "Oswald", "Arial Narrow", "Roboto Condensed", "Helvetica Neue", sans-serif-condensed, sans-serif;
+  --radius: 12px;
+  --radius-sm: 8px;
+}
+h1, h2, h3 { font-family: var(--display); text-transform: uppercase; letter-spacing: .02em; font-weight: 600; }
+h1 { font-size: 34px; line-height: 1.05; color: var(--ivory); }
+h1::after { content: ""; display: block; width: 48px; height: 3px; background: var(--gold); margin-top: 8px; border-radius: 2px; }
+h2 { font-size: 26px; }
+h3 { font-size: 19px; }
+h4 { font-family: var(--display); font-size: 15px; letter-spacing: .08em; color: var(--gold); }
+.page-head p { color: var(--text-2); font-size: 15px; }
+
+.card {
+  background: linear-gradient(180deg, var(--surface) 0%, #17181B 100%);
+  border: 1px solid var(--border);
+  border-top: 2px solid var(--gold);
+  box-shadow: 0 10px 30px rgba(0,0,0,.35);
+}
+.card-head h3 { color: var(--ivory); }
+.card-head { margin-top: 18px; }
+.card > .card-head:first-child { margin-top: 0; }
+
+.tile {
+  background: linear-gradient(160deg, var(--surface-2), var(--surface));
+  border-top: 2px solid var(--gold);
+}
+.tile span { font-family: var(--display); letter-spacing: .08em; text-transform: uppercase; color: var(--text-2); font-size: 12px; }
+.tile b { font-family: var(--display); font-size: 26px; font-weight: 600; color: var(--ivory); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.tile.gold { background: var(--gold); }
+.tile.gold span, .tile.gold b { color: #111214; }
+
+.btn { font-family: var(--display); text-transform: uppercase; letter-spacing: .08em; font-weight: 500; font-size: 15px; }
+.btn-gold { box-shadow: 0 6px 18px rgba(214,173,85,.25); }
+.btn-xl { font-size: 18px; letter-spacing: .1em; }
+
+.skill-tile { font-family: var(--display); }
+.skill-tile b { font-size: 17px; }
+.skill-tile.on { box-shadow: 0 6px 18px rgba(214,173,85,.3); }
+
+.block-row, .list-row, .review-item { border-left: 3px solid transparent; }
+.block-row:has(.num), .review-item { border-left-color: var(--gold); }
+
+.tabbar { background: rgba(17,18,20,.94); backdrop-filter: blur(10px); border-top: 1px solid var(--border); }
+.tabbar a.on, .tabbar a[aria-current="page"] { color: var(--gold); }
+.tabbar a.on svg, .tabbar a[aria-current="page"] svg { stroke: var(--gold); }
+
+.topbar { background: rgba(17,18,20,.92); backdrop-filter: blur(10px); border-bottom: 1px solid var(--border); }
+.topbar h2, .topbar .title { font-family: var(--display); text-transform: uppercase; letter-spacing: .06em; }
