@@ -1,0 +1,6 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>TAKEN light baker</title>
+<script type="importmap">{"imports":{"three":"../vendor/three/three.module.js","three/addons/":"../vendor/three/addons/"}}</script></head><body><canvas id="c"></canvas><script type="module">
+import { Engine } from '../src/core/engine.js'; import { loadLevel } from '../src/world/levels/index.js'; import { bake } from './tracer.js'; import { packGI } from '../src/world/gi.js';
+const E = new Engine(document.getElementById('c')); E.setQuality('low');
+window.bakeLevel = async (name, time, variant, opt = {}) => { const L = await loadLevel(E, name, { time, variant, gi: false }); await new Promise(r => setTimeout(r, 1500)); const g = await bake(L, opt), b = packGI(g); let s = ''; for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode(...b.subarray(i, i + 32768)); return btoa(s); }; window.ready = 1;
+</script></body></html>

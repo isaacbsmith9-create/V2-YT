@@ -133,6 +133,7 @@ export class Character {
       const T = this._o ??= new Float32Array(N * 4); this.sample(o.clip, Math.min(o.t, o.clip.dur), T); const k = clamp(o.k) * o.w; for (let b = 0; b < N - 2; b++) if (this.upper[b]) this.blend(P, T, b * 4, k, P); }
     for (let i = 0; i < N - 2; i++) { const k = i * 4, l = Math.hypot(P[k], P[k + 1], P[k + 2], P[k + 3]) || 1; this.bones[i].quaternion.set(P[k] / l, P[k + 1] / l, P[k + 2] / l, P[k + 3] / l); }
     this.b.pelvis.position.copy(this.rest[1]).add(_v.set(h[0], h[1], h[2]).multiplyScalar(this.scaleHip));
+    const nr = this.narrow = damp(this.narrow ?? 0, /^(idle2?|talk|arms|phone|listen|drink|confused|interact|door|pickTable|yes|no|torch)$/.test(this.a.clip.name) ? 1 : 0, 6, dt); if (nr > .01) for (const [s, g] of [['l', 1], ['r', -1]]) { this.rot('thigh_' + s, 0, 0, -.075 * g * nr); this.rot('foot_' + s, 0, 0, .075 * g * nr); }
     // breathing, tremor, weight
     const br = Math.sin(this.t * (1.5 + this.stress * 2.4)), am = .012 + this.stress * .018; this.rot('spine_03', -br * am, 0, 0); this.rot('spine_02', -br * am * .6 + this.lean, 0, 0); this.rot('neck_01', br * am * .9, 0, 0);
     if (this.stress > .35) { const k = (this.stress - .35) * .02; this.rot('spine_03', Math.sin(this.t * 31) * k * .4, 0, Math.sin(this.t * 27) * k * .4); this.rot('head', Math.sin(this.t * 23) * k * .5, Math.sin(this.t * 19) * k * .5, 0); }

@@ -96,7 +96,7 @@ export class Engine {
     this.ao = null; this.final = new FinalPass();
     if (q.ao) {
       const ao = this.ao = new N8AOPass(this.scene, this.camera, 4, 4); ao.setQualityMode(q.ao); ao.beautyRenderTarget.samples = q.msaa;
-      Object.assign(ao.configuration, { aoRadius: .7, distanceFalloff: .6, intensity: 2.6, gammaCorrection: false, halfRes: this.tier === 'medium', transparencyAware: false }); ao.configuration.color = new THREE.Color(0, 0, 0);
+      Object.assign(ao.configuration, { aoRadius: .7, distanceFalloff: .6, intensity: 1.9, gammaCorrection: false, halfRes: this.tier === 'medium', transparencyAware: false }); ao.configuration.color = new THREE.Color(0, 0, 0);
       this.composer.addPass(ao); this.depth = () => ao.beautyRenderTarget.depthTexture;
     } else {
       const self = this, buf = this.plain = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: q.msaa }); buf.depthTexture = new THREE.DepthTexture(4, 4);
@@ -104,7 +104,7 @@ export class Engine {
       p.render = (rr, w, rd) => { rr.setRenderTarget(buf); rr.clear(); rr.render(self.scene, self.camera); rr.setRenderTarget(rd); cp.render(rr); };
       this.composer.addPass(p); this.depth = () => buf.depthTexture;
     }
-    if (q.bloom) { this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), .32, .7, 1.05); this.composer.addPass(this.bloom); }
+    if (q.bloom) { this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), .13, .5, 1.8); this.composer.addPass(this.bloom); }
     this.composer.addPass(this.final); this.resize();
   }
   resize() {
@@ -113,7 +113,7 @@ export class Engine {
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
   }
   setScene(s) { this.scene = s; if (this.ao) this.ao.scene = s; }
-  grade(g = {}) { const u = this.final.u; this.gradeCfg = g; u.lift.value.fromArray(g.lift || [0, 0, 0]); u.gain.value.fromArray(g.gain || [1, 1, 1]); u.sat.value = g.sat ?? 1; u.contrast.value = g.contrast ?? 1.08; u.vignette.value = g.vignette ?? .32; this.look.exposure = g.exposure ?? 1; if (this.bloom) { this.bloom.strength = g.bloom ?? .32; } }
+  grade(g = {}) { const u = this.final.u; this.gradeCfg = g; u.lift.value.fromArray(g.lift || [0, 0, 0]); u.gain.value.fromArray(g.gain || [1, 1, 1]); u.sat.value = g.sat ?? 1; u.contrast.value = g.contrast ?? 1.08; u.vignette.value = g.vignette ?? .32; this.look.exposure = g.exposure ?? 1; if (this.bloom) { this.bloom.strength = g.bloom ?? .13; } }
   render(dt) {
     this.time += dt; const u = this.final.u, L = this.look, cam = this.camera;
     u.time.value = this.time % 100; u.tDepth.value = this.depth(); u.near.value = cam.near; u.far.value = cam.far; u.exposure.value = L.exposure;
