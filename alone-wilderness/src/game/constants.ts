@@ -1,0 +1,22 @@
+// Global tuning constants for ALONE — THE WILDERNESS.
+export const WORLD_SEED = 1187;
+export const CHUNK_SIZE = 64;          // metres per terrain chunk
+export const CHUNK_RES = 33;           // vertices per side (2 m spacing)
+export const WATER_Y = 0.0;            // sea-level analogue for lakes and rivers
+export const DAY_LENGTH_SEC = 1200;    // real seconds per 24 game hours (50 s per game hour)
+export const START_HOUR = 9.0;
+export const PLAYER_EYE = 1.62;
+export const WALK_SPEED = 2.6;
+export const SPRINT_SPEED = 5.4;
+export const CROUCH_SPEED = 1.3;
+export const JUMP_VELOCITY = 4.2;
+export const GRAVITY = 14;
+export const PLAYER_RADIUS = 0.35;
+export const INTERACT_RANGE = 2.4;
+export const VIEW_CHUNK_RADIUS = 4;  // chunks loaded around the player (medium quality)
+export const WORLD_HALF = 1000;        // world spans -1000..1000 on X and Z
+export const SAVE_SLOTS = 3;
+export const AUTOSAVE_SEC = 150;
+export const BACKPACK_SLOTS = 16;
+export const BACKPACK_MAX_KG = 16;
+export const GAME_HOUR_REAL_SEC = DAY_LENGTH_SEC / 24;

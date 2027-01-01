@@ -1,0 +1,145 @@
+// First-person controller: mutable state kept outside React for per-frame performance.
+import { CROUCH_SPEED, GRAVITY, JUMP_VELOCITY, PLAYER_EYE, PLAYER_RADIUS, SPRINT_SPEED, WALK_SPEED, WATER_Y } from './constants';
+import { collidersNear, getHeight, regionAt } from './world';
+import { useGame } from './store';
+import { clamp } from './rng';
+
+export const P = {
+  x: 0, y: 0, z: 0, vy: 0, vx: 0, vz: 0,
+  yaw: 0, pitch: 0,
+  grounded: true,
+  crouch: false,
+  sprint: false,
+  moving: 0,
+  depth: 0,
+  stepAcc: 0,
+  slipCd: 0,
+  eyeH: PLAYER_EYE,
+  noise: 0.25,
+  distance: 0,
+  jump: false,
+};
+
+export const keys: Record<string, boolean> = {};
+const mouse = { dx: 0, dy: 0 };
+
+export function resetPlayer(x: number, z: number, yaw = 0) {
+  P.x = x; P.z = z; P.yaw = yaw; P.pitch = -0.05;
+  P.y = getHeight(x, z) + PLAYER_EYE; P.vy = 0; P.vx = 0; P.vz = 0;
+  P.grounded = true; P.crouch = false; P.sprint = false; P.moving = 0; P.depth = 0; P.noise = 0.25;
+  P.eyeH = PLAYER_EYE;
+  for (const k of Object.keys(keys)) keys[k] = false;
+}
+
+export function onMouseMove(e: MouseEvent) {
+  if (document.pointerLockElement) {
+    mouse.dx += e.movementX;
+    mouse.dy += e.movementY;
+  }
+}
+
+export interface PlayerEvents { footstep?: boolean; splash?: boolean; slip?: boolean; swim?: boolean }
+
+export function updatePlayer(dt: number, active: boolean): PlayerEvents {
+  const ev: PlayerEvents = {};
+  const s = useGame.getState();
+  const sens = s.settings.sensitivity * 0.0022;
+  const inv = s.settings.invertY ? -1 : 1;
+  if (active) {
+    P.yaw -= mouse.dx * sens;
+    P.pitch = clamp(P.pitch - mouse.dy * sens * inv, -1.45, 1.45);
+  }
+  mouse.dx = 0; mouse.dy = 0;
+  if (!active) return ev;
+
+  let f = (keys['KeyW'] || keys['ArrowUp'] ? 1 : 0) - (keys['KeyS'] || keys['ArrowDown'] ? 1 : 0);
+  let strafe = (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0) - (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0);
+  P.crouch = !!keys['ControlLeft'] || !!keys['ControlRight'];
+  const wantSprint = !!keys['ShiftLeft'] || !!keys['ShiftRight'];
+  const len = Math.hypot(f, strafe) || 1;
+  f /= len; strafe /= len;
+  const fx = -Math.sin(P.yaw), fz = -Math.cos(P.yaw);
+  const rx = Math.cos(P.yaw), rz = -Math.sin(P.yaw);
+  const wx = fx * f + rx * strafe;
+  const wz = fz * f + rz * strafe;
+  const moving = f !== 0 || strafe !== 0;
+
+  const stamina = s.vitals.stamina;
+  P.sprint = wantSprint && moving && f > 0 && !P.crouch && stamina > 3 && s.vitals.energy > 6;
+  let speed = P.crouch ? CROUCH_SPEED : P.sprint ? SPRINT_SPEED : WALK_SPEED;
+  if (s.vitals.sprain > 0) speed *= 0.55;
+  if (s.vitals.core < 35) speed *= 0.85;
+  const carry = s.inv.reduce((a, sl) => a + sl.qty * 0.1, 0);
+  if (carry > 9) speed *= 0.9;
+  if (carry > 13) speed *= 0.8;
+  if (P.depth > 0.2) speed *= 0.6;
+
+  // Uphill slows travel
+  const ahead = getHeight(P.x + wx * 1.2, P.z + wz * 1.2);
+  const here = getHeight(P.x, P.z);
+  const grade = moving ? clamp((ahead - here) / 1.2, -1, 1) : 0;
+  if (grade > 0) speed *= 1 - grade * 0.35;
+
+  const targetVx = wx * speed, targetVz = wz * speed;
+  const accel = Math.min(1, dt * 9);
+  P.vx += (targetVx - P.vx) * accel;
+  P.vz += (targetVz - P.vz) * accel;
+
+  let nx = P.x + P.vx * dt, nz = P.z + P.vz * dt;
+  // Collision against trees, rocks and buildings
+  for (let pass = 0; pass < 2; pass++) {
+    for (const c of collidersNear(nx, nz)) {
+      const dx = nx - c.x, dz = nz - c.z;
+      const d = Math.hypot(dx, dz);
+      const minD = c.r + PLAYER_RADIUS;
+      if (d < minD && d > 1e-6) {
+        nx = c.x + (dx / d) * minD;
+        nz = c.z + (dz / d) * minD;
+      }
+    }
+  }
+  // Water: lakes block deep water; rivers can be waded with danger
+  const hNew = getHeight(nx, nz);
+  const depthNew = WATER_Y - hNew;
+  const region = regionAt(nx, nz);
+  if (depthNew > 1.25 && region === 'lake') {
+    nx = P.x; nz = P.z;
+  } else if (depthNew > 2.6) {
+    nx = P.x; nz = P.z;
+  }
+  P.depth = Math.max(0, WATER_Y - getHeight(nx, nz));
+  if (P.depth > 0.05 && P.depth < 1.5 && P.depth > 0.05) ev.splash = P.depth > 0.3 && Math.random() < dt * 1.5;
+
+  const moved = Math.hypot(nx - P.x, nz - P.z);
+  P.x = nx; P.z = nz;
+  P.distance += moved;
+  P.moving = clamp(Math.hypot(P.vx, P.vz) / SPRINT_SPEED, 0, 1);
+  P.noise = P.crouch ? 0.12 : P.sprint ? 1 : P.moving > 0.05 ? 0.55 : 0.22;
+  if (P.depth > 0.9) P.noise = Math.max(P.noise, 0.7);
+
+  // Vertical: jump and gravity over the terrain
+  const ground = Math.max(getHeight(P.x, P.z), WATER_Y - 2.6) + PLAYER_EYE;
+  if (P.jump && P.grounded) { P.vy = JUMP_VELOCITY; P.grounded = false; }
+  P.jump = false;
+  P.vy -= GRAVITY * dt;
+  const eyeTarget = P.crouch ? 0.95 : PLAYER_EYE;
+  P.eyeH += (eyeTarget - P.eyeH) * Math.min(1, dt * 10);
+  let y = P.y + P.vy * dt;
+  const floor = ground - PLAYER_EYE + P.eyeH;
+  if (y <= floor) {
+    y = floor; P.vy = 0; P.grounded = true;
+  }
+  P.y = y;
+
+  // Footsteps and slips
+  P.stepAcc += Math.hypot(P.vx, P.vz) * dt;
+  if (P.stepAcc > (P.sprint ? 2.2 : 1.7) && P.grounded && P.moving > 0.05) { ev.footstep = true; P.stepAcc = 0; }
+  P.slipCd = Math.max(0, P.slipCd - dt);
+  if (P.sprint && grade > 0.45 && P.slipCd <= 0 && Math.random() < dt * 0.08) {
+    ev.slip = true; P.slipCd = 12;
+  }
+  if (P.depth > 0.9 && P.slipCd <= 0 && Math.random() < dt * 0.25) {
+    ev.swim = true; P.slipCd = 4;
+  }
+  return ev;
+}
