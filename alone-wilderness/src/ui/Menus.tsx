@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
-import { useGame, setScreen, Settings, DEFAULT_SETTINGS, INITIAL } from '../game/store';
+import { useGame, setScreen, addJournal, DEFAULT_SETTINGS } from '../game/store';
+import type { Settings } from '../game/store';
+import { lockPointer } from '../App';
 import { listSaves, deleteSave, SlotInfo } from '../game/save';
 import { SAVE_KEYS, startNewGame, saveTo, loadFrom, timeStr } from '../game/actions';
-import { Button, Panel } from './common';
+import { Button, Panel, useEscape } from './common';
 import { audio } from '../game/audio';
-import { P, resetPlayer } from '../game/player';
+import { P } from '../game/player';
 import { useGame as store } from '../game/store';
-import { startRest } from '../game/sim';
-import { SAVE_SLOTS } from '../game/constants';
 import { REGION_NAMES } from '../game/world';
 
 const SETTINGS_KEY = 'aw-settings-v1';
@@ -33,6 +33,7 @@ function fmtDate(t: number) {
 
 export function SettingsView({ onBack }: { onBack: () => void }) {
   const s = useGame((x) => x.settings);
+  useEscape(onBack);
   const set = (p: Partial<Settings>) => applySettings({ ...s, ...p });
   return (
     <Panel title="Settings" onClose={onBack}>
@@ -51,6 +52,8 @@ export function SettingsView({ onBack }: { onBack: () => void }) {
           ))}
         </div>
         <label className="check"><input type="checkbox" checked={s.invertY} onChange={(e) => set({ invertY: e.target.checked })} /> Invert mouse Y</label>
+        <label className="check"><input type="checkbox" checked={s.tips} onChange={(e) => set({ tips: e.target.checked })} /> Show first-day guidance</label>
+        <label className="check"><input type="checkbox" checked={s.adaptive} onChange={(e) => set({ adaptive: e.target.checked })} /> Lower resolution automatically when the frame rate drops</label>
         <label className="check"><input type="checkbox" checked={s.showFps} onChange={(e) => set({ showFps: e.target.checked })} /> Show FPS counter</label>
         <p className="sub">Quality changes draw distance, shadows and anti-aliasing. Volume applies immediately.</p>
       </div>
@@ -59,6 +62,7 @@ export function SettingsView({ onBack }: { onBack: () => void }) {
 }
 
 export function Credits({ onBack }: { onBack: () => void }) {
+  useEscape(onBack);
   return (
     <Panel title="Credits" onClose={onBack}>
       <div className="credits">
@@ -78,7 +82,12 @@ export function MainMenu() {
   useEffect(() => { void listSaves(SAVE_KEYS).then(setSlots).catch(() => setSlots([])); }, [view]);
   const hasSave = slots.some((s) => s.ok);
 
-  const newGame = () => { startNewGame(); };
+  const [sure, setSure] = useState(false);
+  useEscape(view === 'load' ? () => setView('home') : null);
+  const newGame = () => {
+    if (!sure && slots.some((s) => s.key === 'auto' && s.ok)) { setSure(true); setMsg('A new game replaces the autosave. Games saved in slots are kept. Choose again to start over.'); return; }
+    startNewGame();
+  };
   const continueGame = async () => {
     const newest = slots.filter((s) => s.ok).sort((a, b) => b.savedAt - a.savedAt)[0];
     if (!newest) { setMsg('There is nothing to continue. Start a new game.'); return; }
@@ -103,7 +112,7 @@ export function MainMenu() {
         {view === 'home' && (
           <nav className="menu-nav">
             <Button variant="primary" onClick={continueGame} disabled={!hasSave}>Continue</Button>
-            <Button onClick={newGame}>New Game</Button>
+            <Button onClick={newGame}>{sure ? 'Start Over' : 'New Game'}</Button>
             <Button onClick={() => setView('load')}>Load Game</Button>
             <Button onClick={() => setView('settings')}>Settings</Button>
             <Button variant="ghost" onClick={() => setView('credits')}>Credits</Button>
@@ -138,7 +147,7 @@ export function Intro() {
   const lines = [
     'The ridge gave way just before dawn.',
     'Six of you went up the valley. By noon there was nobody in sight.',
-    'You have a pack, a bottle of water, a compass, and a few days of food.',
+    'Your arm is cut. You have a pack, a bottle of water, a compass, and a day or two of food.',
     'The lake is where you agreed to meet. Start there, and keep your head.',
   ];
   useEffect(() => {
@@ -156,7 +165,7 @@ export function Intro() {
     audio.start();
     audio.setVolumes(useGame.getState().settings);
     setScreen('playing');
-    setTimeout(() => document.querySelector<HTMLCanvasElement>('.scene canvas')?.requestPointerLock(), 0);
+    lockPointer();
   };
   return (
     <div className="intro">
@@ -176,10 +185,11 @@ export function PauseMenu() {
   const [slots, setSlots] = useState<SlotInfo[]>([]);
   const [msg, setMsg] = useState('');
   useEffect(() => { if (view === 'save' || view === 'load') void listSaves(SAVE_KEYS).then(setSlots); }, [view]);
+  useEscape(view === 'save' || view === 'load' ? () => setView('main') : null);
   if (view === 'settings') return <div className="pause-wrap"><SettingsView onBack={() => setView('main')} /></div>;
   const resume = () => {
     setScreen('playing');
-    setTimeout(() => document.querySelector<HTMLCanvasElement>('.scene canvas')?.requestPointerLock(), 0);
+    lockPointer();
   };
   return (
     <div className="pause-wrap">
@@ -191,7 +201,7 @@ export function PauseMenu() {
             <Button onClick={() => setView('save')}>Save Game</Button>
             <Button onClick={() => setView('load')}>Load Game</Button>
             <Button onClick={() => setView('settings')}>Settings</Button>
-            <Button variant="danger" onClick={() => { useGame.setState({ inGame: false, screen: 'menu' }); }}>Main Menu</Button>
+            <Button variant="danger" onClick={() => { audio.hush(); useGame.setState({ inGame: false, screen: 'menu' }); }}>Quit to Menu</Button>
           </nav>
         )}
         {(view === 'save' || view === 'load') && (
@@ -205,7 +215,7 @@ export function PauseMenu() {
                     <div className="sub">{s?.ok ? `${s.label} · ${fmtDate(s.savedAt)}` : s?.error ?? 'Empty'}</div>
                   </div>
                   {view === 'save' ? (
-                    <Button variant="primary" onClick={async () => { const ok = await saveTo(k); setMsg(ok ? `Saved to ${k}.` : 'Save failed.'); setSlots(await listSaves(SAVE_KEYS)); }}>Save here</Button>
+                    <Button variant="primary" onClick={async () => { const ok = await saveTo(k); setMsg(ok ? `Saved to ${k.replace('slot', 'slot ')}.` : 'Save failed.'); setSlots(await listSaves(SAVE_KEYS)); }}>Save here</Button>
                   ) : (
                     <Button disabled={!s?.ok} onClick={async () => { const r = await loadFrom(k); if (!r.ok) setMsg(r.error ?? 'Could not load.'); }}>Load</Button>
                   )}
@@ -221,6 +231,17 @@ export function PauseMenu() {
   );
 }
 
+const ADVICE: Record<string, string> = {
+  'Blood loss': 'A bandage or crushed plantain stops bleeding. Press B the moment you are cut.',
+  Hypothermia: 'Wet clothes lose heat fast. Shelter first, then fire, and dry out before you sleep.',
+  Dehydration: 'The lake and river never run dry. Boil what you drink.',
+  Starvation: 'Snares and a fishing line work while you do something else.',
+  Illness: 'Boil water, cook meat, and carry yarrow.',
+  'Wolf attack': 'Wolves keep away from fire and from a raised spear. Be at camp by dark.',
+  'Bear attack': 'Give bears room. They charge when surprised up close.',
+  'Exposure during rest': 'Sleep dry, sheltered, and beside a fire with enough wood to last.',
+};
+
 export function DeathScreen() {
   const cause = useGame((s) => s.deathCause);
   const day = useGame((s) => s.day);
@@ -228,16 +249,19 @@ export function DeathScreen() {
   const stats = useGame((s) => s.stats);
   const [slots, setSlots] = useState<SlotInfo[]>([]);
   useEffect(() => { void listSaves(SAVE_KEYS).then(setSlots); }, []);
-  const auto = slots.find((s) => s.key === 'auto' && s.ok);
+  const [msg, setMsg] = useState('');
+  const latest = slots.filter((s) => s.ok).sort((a, b) => b.savedAt - a.savedAt)[0];
   return (
     <div className="death">
       <div className="death-card">
         <h1>You did not make it.</h1>
         <p>Cause: <strong>{cause || 'Unknown'}</strong></p>
         <p className="sub">Day {day} · {timeStr(hour)} · {REGION_NAMES[store.getState().pos.region]}</p>
-        <p className="sub">Kills {stats.kills} · Catches {stats.catches} · Crafts {stats.crafts}</p>
+        <p className="sub">Animals taken {stats.kills} · Fish caught {stats.catches} · Things made {stats.crafts}</p>
+        <p>{ADVICE[cause] ?? 'Keep water, warmth and food ahead of you, in that order.'}</p>
+        {msg && <p className="menu-msg">{msg}</p>}
         <div className="btn-row">
-          <Button variant="primary" disabled={!auto} onClick={async () => { const r = await loadFrom('auto'); if (!r.ok) alert(r.error); }}>Load autosave</Button>
+          <Button variant="primary" disabled={!latest} onClick={async () => { const r = await loadFrom(latest.key); if (!r.ok) setMsg(r.error ?? 'Could not load.'); }}>Load last save</Button>
           <Button onClick={() => startNewGame()}>New Game</Button>
           <Button variant="ghost" onClick={() => useGame.setState({ inGame: false, screen: 'menu', dead: false })}>Main Menu</Button>
         </div>
@@ -246,7 +270,44 @@ export function DeathScreen() {
   );
 }
 
-export function ResetHelper() {
-  void resetPlayer; void startRest; void SAVE_SLOTS; void INITIAL;
-  return null;
+/** Shown after the radio call. Leaving is a choice, and so is staying. */
+export function Ending() {
+  const day = useGame((s) => s.day);
+  const stats = useGame((s) => s.stats);
+  const discovered = useGame((s) => s.discovered.length);
+  const clues = useGame((s) => s.clues.length);
+  const [gone, setGone] = useState(false);
+  const stay = () => {
+    useGame.setState({ rescued: true, screen: 'playing' });
+    addJournal('Not yet', 'I told them I was all right. I told them where to send the letters. Then I switched the radio off and walked back out into the trees.', 'story');
+    lockPointer();
+  };
+  return (
+    <div className="death ending">
+      <div className="death-card">
+        {!gone ? (
+          <>
+            <h1>A voice, through static</h1>
+            <p>“Say again? … Say your name again?”</p>
+            <p>All five of them made it down. They left you notes at the dock, in the cave, at the cairn. They have called this channel every evening since.</p>
+            <p>A helicopter can be on the clearing by morning. If you want it.</p>
+            <div className="btn-row">
+              <Button variant="primary" onClick={() => setGone(true)}>Ask them to come</Button>
+              <Button onClick={stay}>Stay a while longer</Button>
+            </div>
+          </>
+        ) : (
+          <>
+            <h1>Found</h1>
+            <p>You hear it before you see it. You put the fire out properly, the way you learned to, and you do not look back until the lake is small.</p>
+            <p className="sub">{day} {day === 1 ? 'day' : 'days'} alone · {discovered} places found · {clues} clues · {stats.kills} animals taken · {stats.catches} fish caught · {(stats.distance / 1000).toFixed(1)} km walked</p>
+            <div className="btn-row">
+              <Button variant="primary" onClick={() => useGame.setState({ inGame: false, screen: 'menu' })}>Main Menu</Button>
+              <Button variant="ghost" onClick={stay}>Go back to the valley</Button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
 }

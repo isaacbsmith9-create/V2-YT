@@ -4,107 +4,192 @@ import * as THREE from 'three';
 import { useGame } from '../game/store';
 import { tick } from '../game/sim';
 import { P } from '../game/player';
-import { wind } from './assets';
-import { ITEMS } from '../game/items';
+import { invCount } from '../game/actions';
+import { WATER_Y } from '../game/constants';
+import { clamp } from '../game/rng';
+import { mergeParts, wind } from './assets';
+import { view } from './view';
 
-const metal = new THREE.MeshStandardMaterial({ color: '#9aa0a4', roughness: 0.35, metalness: 0.7 });
-const wood = new THREE.MeshStandardMaterial({ color: '#7a5a3a', roughness: 0.8 });
-const sleeve = new THREE.MeshStandardMaterial({ color: '#4d5a44', roughness: 0.9 });
-const skin = new THREE.MeshStandardMaterial({ color: '#c49a7a', roughness: 0.8 });
-const fiber = new THREE.MeshBasicMaterial({ color: '#d8d2bd' });
+type Part = Parameters<typeof mergeParts>[0][number];
+const SKIN = 0xb98a69, NAIL = 0xd2a88a, SLEEVE = 0x4b5742, CUFF = 0x39432f, WOOD = 0x8a6540, STEEL = 0x8f969b;
 
-/** The first-person arm and held item. */
-function HeldModel() {
+/** A fist closed round the local Y axis. The forearm is separate so it can always lead back to the shoulder. */
+function fist(mirror = 1): THREE.BufferGeometry {
+  const parts: Part[] = [];
+  for (let i = 0; i < 4; i++) {
+    const y = 0.033 - i * 0.021, r = [0.031, 0.033, 0.032, 0.028][i];
+    parts.push({ geo: new THREE.TorusGeometry(r, 0.0112, 8, 14, 3.7), color: SKIN, pos: [0, y, 0], rot: [Math.PI / 2, 0, mirror > 0 ? 0.9 : Math.PI - 0.9 - 3.7] });
+    const a = (mirror > 0 ? 0.9 + 3.7 : Math.PI - 0.9 - 3.7); parts.push({ geo: new THREE.SphereGeometry(0.0112, 8, 6), color: NAIL, pos: [Math.cos(a) * r, y, Math.sin(a) * r] });
+  }
+  parts.push({ geo: new THREE.SphereGeometry(1, 14, 10), color: SKIN, pos: [0.03 * mirror, -0.002, 0.026], scale: [0.026, 0.049, 0.04], rot: [0, 0.5 * mirror, 0] });
+  parts.push({ geo: new THREE.CapsuleGeometry(0.0125, 0.045, 4, 8), color: SKIN, pos: [-0.004 * mirror, 0.05, 0.02], rot: [0.5, 0, 1.15 * mirror] });
+  return mergeParts(parts);
+}
+/** Wrist, cuff and sleeve running along +Z from the grip. */
+function forearm() {
+  return mergeParts([
+    { geo: new THREE.CapsuleGeometry(0.026, 0.07, 5, 12).rotateX(Math.PI / 2), color: SKIN, pos: [0, 0, 0.075], scale: [1.1, 0.85, 1] },
+    { geo: new THREE.CylinderGeometry(0.045, 0.04, 0.035, 16).rotateX(Math.PI / 2), color: CUFF, pos: [0, 0, 0.125] },
+    { geo: new THREE.CylinderGeometry(0.075, 0.041, 0.6, 16, 1, true).rotateX(Math.PI / 2), color: SLEEVE, pos: [0, 0, 0.43] },
+  ]);
+}
+const Z = new THREE.Vector3(0, 0, 1);
+/** Turn the hand round its tool so the palm meets the wrist, given the tool's resting rotation. */
+function pose(r: [number, number, number], side: 1 | -1) {
+  const d = new THREE.Vector3(0.3 * side, -0.5, 0.82).normalize().applyQuaternion(new THREE.Quaternion().setFromEuler(new THREE.Euler(...r)).invert());
+  return { arm: new THREE.Quaternion().setFromUnitVectors(Z, d), turn: Math.atan2(d.x, d.z) - Math.atan2(0.03 * side, 0.026), at: new THREE.Vector3(d.x, 0, d.z).normalize().multiplyScalar(0.036) };
+}
+const cyl = (r0: number, r1: number, h: number, n = 9) => new THREE.CylinderGeometry(r1, r0, h, n);
+function bladeGeo(len: number, w: number, t: number) { // single-edged knife blade along +Y
+  const s = new THREE.Shape(); s.moveTo(-w / 2, 0); s.lineTo(-w / 2, len * 0.72); s.quadraticCurveTo(-w / 2, len * 0.94, w / 2, len); s.lineTo(w / 2, 0);
+  return new THREE.ExtrudeGeometry(s, { depth: t, bevelEnabled: true, bevelSize: t, bevelThickness: t * 0.8, bevelSegments: 1 });
+}
+function axeGeo() { // head with a flared bit towards -Z
+  const s = new THREE.Shape(); s.moveTo(0.045, 0.03); s.lineTo(-0.02, 0.028); s.quadraticCurveTo(-0.07, 0.035, -0.105, 0.062); s.quadraticCurveTo(-0.122, 0, -0.1, -0.06); s.quadraticCurveTo(-0.06, -0.03, -0.02, -0.03); s.lineTo(0.045, -0.03);
+  return new THREE.ExtrudeGeometry(s, { depth: 0.014, bevelEnabled: true, bevelSize: 0.004, bevelThickness: 0.006, bevelSegments: 1 }).translate(0, 0, -0.007).rotateY(-Math.PI / 2);
+}
+const limb = (s: number) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, s * 0.24, -0.012), new THREE.Vector3(0, s * 0.46, 0.05), new THREE.Vector3(0, s * 0.62, 0.15)]), 16, 0.0125, 7);
+
+const wrap = (color: number, y: number, n: number, r: number): Part[] => Array.from({ length: n }, (_, i) => ({ geo: new THREE.TorusGeometry(r, 0.004, 5, 12), color, pos: [0, y + i * 0.008, 0], rot: [Math.PI / 2, 0, 0] }));
+const TOOLS: Record<string, { wood: Part[]; metal: Part[] }> = {
+  knife: { wood: [{ geo: cyl(0.014, 0.0155, 0.115), color: 0x5a3d27, pos: [0, -0.005, 0], scale: [0.8, 1, 1.15] }], metal: [{ geo: bladeGeo(0.135, 0.027, 0.0022), color: STEEL, pos: [0, 0.062, 0], rot: [0, Math.PI / 2, 0] }, { geo: new THREE.BoxGeometry(0.02, 0.008, 0.042), color: 0x6c6f70, pos: [0, 0.056, 0] }] },
+  hatchet: { wood: [{ geo: cyl(0.0175, 0.014, 0.46), color: WOOD, pos: [0, 0.1, 0], scale: [0.8, 1, 1.15] }, ...wrap(0xa98f5f, 0.27, 5, 0.019)], metal: [{ geo: axeGeo(), color: 0x777d80, pos: [0, 0.31, 0] }] },
+  spear: { wood: [{ geo: cyl(0.014, 0.0125, 1.9), color: WOOD, pos: [0, 0.35, 0] }, ...wrap(0xa98f5f, 1.25, 7, 0.0145)], metal: [{ geo: new THREE.OctahedronGeometry(0.05, 0), color: 0x4c4f55, pos: [0, 1.37, 0], scale: [0.25, 1.9, 0.6] }] },
+  fishing_rod: { wood: [{ geo: cyl(0.014, 0.0045, 1.75, 7), color: 0x9a7a4c, pos: [0, 0.72, 0] }, ...wrap(0xcfc3a0, 0.07, 6, 0.0135)], metal: [] },
+  bow: { wood: [{ geo: limb(1), color: 0x7d5a36 }, { geo: limb(-1), color: 0x7d5a36 }, { geo: cyl(0.017, 0.017, 0.13), color: 0x4b3423 }], metal: [] },
+  striker: { wood: [], metal: [{ geo: new THREE.BoxGeometry(0.018, 0.1, 0.012), color: 0x55595c, pos: [0, 0.045, 0] }] },
+};
+/** Resting grip per tool: position and rotation in camera space. */
+const GRIP: Record<string, { p: [number, number, number]; r: [number, number, number] }> = {
+  knife: { p: [0.2, -0.2, -0.42], r: [-0.95, 0.22, 0.12] }, hatchet: { p: [0.23, -0.25, -0.45], r: [-0.42, 0.12, 0.14] }, spear: { p: [0.25, -0.21, -0.34], r: [-1.42, 0.09, 0.02] },
+  fishing_rod: { p: [0.2, -0.24, -0.42], r: [-0.8, 0.1, 0.1] }, striker: { p: [0.18, -0.2, -0.4], r: [-0.6, 0.3, 0.2] }, bow: { p: [-0.17, -0.13, -0.66], r: [0, 0.1, -0.34] },
+};
+const rodTip = new THREE.Vector3();
+
+function Hand({ geo, arm, pose: p, mat }: { geo: THREE.BufferGeometry; arm: THREE.BufferGeometry; pose: ReturnType<typeof pose>; mat: THREE.Material }) {
+  return <><mesh geometry={geo} material={mat} rotation={[0, p.turn, 0]} /><mesh geometry={arm} material={mat} position={p.at} quaternion={p.arm} /></>;
+}
+
+function Hands() {
   const held = useGame((s) => s.held);
-  const group = useRef<THREE.Group>(null);
-  useFrame((st) => {
-    const g = group.current;
-    if (!g) return;
-    const t = st.clock.elapsedTime;
-    const bob = P.moving * 0.012 * Math.sin(t * 9);
-    const sprint = P.sprint ? 0.08 : 0;
-    g.position.set(0.24, -0.24 + bob - sprint, -0.42);
-    g.rotation.set(-0.08 - sprint, -0.1, 0.05 + Math.sin(t * 9) * P.moving * 0.01);
+  const g = useRef<THREE.Group>(null), right = useRef<THREE.Group>(null), arrow = useRef<THREE.Group>(null);
+  const strings = [useRef<THREE.Mesh>(null), useRef<THREE.Mesh>(null)];
+  const swapT = useRef(1), shown = useRef<string | null>(null);
+  const res = useMemo(() => ({
+    hand: fist(1), left: fist(-1), arm: forearm(),
+    poses: Object.fromEntries(Object.entries(GRIP).map(([k, v]) => [k, pose(v.r, k === 'bow' ? -1 : 1)])), draw: pose([0, 0, 0], 1),
+    tools: Object.fromEntries(Object.entries(TOOLS).map(([k, t]) => [k, { wood: t.wood.length ? mergeParts(t.wood) : null, metal: t.metal.length ? mergeParts(t.metal) : null }])),
+    skin: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78 }), wood: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72 }), metal: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.36, metalness: 0.5 }),
+    cord: new THREE.MeshStandardMaterial({ color: '#d9cfb0', roughness: 0.9 }),
+  }), []);
+  useFrame((_, dt) => {
+    const o = g.current; if (!o) return;
+    if (shown.current !== held) { shown.current = held; swapT.current = 0; }
+    swapT.current = Math.min(1, swapT.current + dt * 3.4);
+    if (!held || !GRIP[held]) { o.visible = false; return; }
+    const s = useGame.getState();
+    o.visible = s.inGame && !s.dead && s.screen !== 'intro';
+    const grip = GRIP[held], walk = P.distance * 3.6, m = P.grounded ? P.moving : 0, breath = Math.sin(wind.uTime.value * 1.5) * 0.003;
+    const e = 1 - Math.pow(1 - swapT.current, 3);
+    const px = grip.p[0] + Math.sin(walk * 0.5) * 0.013 * m, py = grip.p[1] - Math.abs(Math.cos(walk * 0.5)) * 0.018 * m + breath - (1 - e) * 0.35 - (P.sprint ? 0.05 : 0), pz = grip.p[2];
+    o.position.set(px, py, pz); o.rotation.set(...grip.r);
+    if (P.sprint && held !== 'bow') o.rotation.x += 0.25;
+    const t = 1 - P.swing; // 0 to 1 through the stroke
+    if (P.swing > 0) {
+      const wind1 = Math.min(1, t / 0.28), hit = clamp((t - 0.28) / 0.2, 0, 1), back = clamp((t - 0.48) / 0.52, 0, 1), stroke = hit * (1 - back * back * (3 - 2 * back)), lift = wind1 * (1 - hit);
+      if (held === 'hatchet' || held === 'fishing_rod') { o.rotation.x += lift * 0.75 - stroke * 1.0; o.position.y += lift * 0.12 - stroke * 0.03; o.position.z -= stroke * 0.14; o.position.x -= stroke * 0.1; }
+      else { o.position.z += lift * 0.08 - stroke * (held === 'spear' ? 0.5 : 0.26); o.position.x -= stroke * 0.09; o.position.y += stroke * 0.05; }
+    }
+    if (held === 'bow') {
+      const d = P.draw, raise = P.drawing ? Math.min(1, d * 4) : 0;
+      o.position.x += raise * 0.07; o.position.y += raise * 0.07; o.rotation.z += raise * 0.16;
+      const nock = 0.15 + d * 0.24;
+      strings.forEach((r, i) => { const k = i ? -1 : 1, c = r.current; if (!c) return; const dy = -k * 0.62, dz = nock - 0.15, len = Math.hypot(dy, dz); c.position.set(0, k * 0.31, 0.15 + dz / 2); c.scale.set(1, len, 1); c.rotation.x = Math.atan2(dz, dy); });
+      if (right.current) { right.current.visible = P.drawing; right.current.position.set(0.012, -0.02, nock + 0.02); }
+      if (arrow.current) { arrow.current.visible = invCount('arrow') > 0 && (P.drawing || P.swing <= 0); arrow.current.position.set(0.012, 0.018, nock - 0.38); }
+    }
+    if (held === 'fishing_rod') { o.updateWorldMatrix(true, false); rodTip.set(0, 1.59, 0).applyMatrix4(o.matrixWorld); }
   });
+  const tool = held ? res.tools[held] : null, bow = held === 'bow';
   return (
-    <group ref={group} position={[0.24, -0.24, -0.42]} scale={[0.8, 0.8, 0.8]}>
-      <mesh position={[0.1, -0.1, 0.24]} rotation={[-0.35, 0, 0]} material={sleeve}><boxGeometry args={[0.095, 0.095, 0.36]} /></mesh>
-      <mesh position={[-0.01, -0.05, -0.04]} material={skin}><boxGeometry args={[0.075, 0.075, 0.09]} /></mesh>
-      {held === 'knife' && (
-        <group position={[-0.02, -0.02, -0.2]}>
-          <mesh material={metal} position={[0, 0.01, -0.1]}><boxGeometry args={[0.028, 0.02, 0.14]} /></mesh>
-          <mesh material={wood} position={[0, 0.01, 0.0]}><boxGeometry args={[0.035, 0.035, 0.1]} /></mesh>
-        </group>
-      )}
-      {held === 'hatchet' && (
-        <group position={[-0.02, 0.0, -0.3]} rotation={[0.2, 0, 0]}>
-          <mesh material={wood}><cylinderGeometry args={[0.018, 0.02, 0.6, 6]} /></mesh>
-          <mesh material={metal} position={[0, 0.25, -0.05]}><boxGeometry args={[0.08, 0.14, 0.03]} /></mesh>
-        </group>
-      )}
-      {held === 'spear' && (
-        <group position={[-0.02, 0.02, -0.7]} rotation={[0.05, 0, 0]}>
-          <mesh material={wood}><cylinderGeometry args={[0.016, 0.018, 1.9, 6]} /></mesh>
-          <mesh material={metal} position={[0, 0, -1.0]}><coneGeometry args={[0.03, 0.18, 6]} /></mesh>
-        </group>
-      )}
-      {held === 'fishing_rod' && (
-        <group position={[-0.02, 0.05, -0.4]} rotation={[0.3, 0.1, 0.2]}>
-          <mesh material={wood}><cylinderGeometry args={[0.01, 0.018, 1.4, 5]} /></mesh>
-          <mesh material={fiber} position={[0, -0.5, -0.9]}><boxGeometry args={[0.004, 1.1, 0.004]} /></mesh>
-        </group>
-      )}
-      {held === 'striker' && (
-        <mesh position={[-0.02, -0.01, -0.22]} material={metal}><boxGeometry args={[0.07, 0.03, 0.05]} /></mesh>
-      )}
+    <group ref={g} scale={0.9}>
+      {held && res.poses[held] && <Hand geo={bow ? res.left : res.hand} arm={res.arm} pose={res.poses[held]} mat={res.skin} />}
+      {tool?.wood && <mesh geometry={tool.wood} material={res.wood} />}
+      {tool?.metal && <mesh geometry={tool.metal} material={res.metal} />}
+      {bow && <>
+        {strings.map((r, i) => <mesh key={i} ref={r} material={res.cord}><cylinderGeometry args={[0.0018, 0.0018, 1, 4]} /></mesh>)}
+        <group ref={right} visible={false}><Hand geo={res.hand} arm={res.arm} pose={res.draw} mat={res.skin} /></group>
+        <group ref={arrow}><mesh rotation={[Math.PI / 2, 0, 0]} material={res.wood}><cylinderGeometry args={[0.0042, 0.0042, 0.76, 6]} /></mesh><mesh position={[0, 0, -0.4]} rotation={[-Math.PI / 2, 0, 0]} material={res.metal}><coneGeometry args={[0.011, 0.05, 5]} /></mesh>{[0, 2.1, 4.2].map((a) => <mesh key={a} position={[Math.sin(a) * 0.011, Math.cos(a) * 0.011, 0.31]} rotation={[0, 0, -a]} material={res.cord}><boxGeometry args={[0.001, 0.02, 0.08]} /></mesh>)}</group>
+      </>}
     </group>
   );
 }
 
-export function Rig() {
-  const { camera, scene } = useThree();
-  const fpsAcc = useRef({ n: 0, t: 0 });
-  const spot = useMemo(() => new THREE.SpotLight('#fff0d4', 0, 45, 0.5, 0.6, 1.4), []);
-  const spotTarget = useMemo(() => new THREE.Object3D(), []);
-  const portalTarget = useRef<THREE.Group>(new THREE.Group());
-
-  useEffect(() => {
-    if (!scene.children.includes(camera)) scene.add(camera);
-    camera.add(portalTarget.current);
-    camera.add(spot);
-    camera.add(spotTarget);
-    spot.target = spotTarget;
-    spotTarget.position.set(0, 0, -6);
-    spot.position.set(0.1, 0, 0);
-    return () => { camera.remove(portalTarget.current); camera.remove(spot); camera.remove(spotTarget); };
-  }, [camera, scene, spot, spotTarget]);
-
-  useFrame((_, dt) => {
-    const s = useGame.getState();
-    const clamped = Math.min(dt, 0.05);
-    tick(clamped, true);
-    camera.position.set(P.x, P.y, P.z);
-    camera.rotation.set(P.pitch, P.yaw, 0, 'YXZ');
-    const fov = s.settings.fov + (P.sprint ? 2.5 : 0);
-    const cam = camera as THREE.PerspectiveCamera;
-    if (Math.abs(cam.fov - fov) > 0.05) { cam.fov = fov; cam.updateProjectionMatrix(); }
-    wind.uTime.value += clamped;
-    wind.uWind.value = clamp01(s.weather.wind + s.weather.gust);
-    spot.intensity = s.flashlight ? 22 : 0;
-    // FPS counter
-    fpsAcc.current.n += 1;
-    fpsAcc.current.t += dt;
-    if (fpsAcc.current.t > 0.5) {
-      useGame.setState({ fps: Math.round(fpsAcc.current.n / fpsAcc.current.t) });
-      fpsAcc.current = { n: 0, t: 0 };
-    }
+/** Line from rod tip to bobber, sagging until something pulls. */
+function FishingLine() {
+  const N = 14, bob = useRef<THREE.Group>(null);
+  const line = useMemo(() => { const l = new THREE.Line(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 3), 3)), new THREE.LineBasicMaterial({ color: '#dcd8c8', transparent: true, opacity: 0.6 })); l.frustumCulled = false; l.visible = false; return l; }, []);
+  useFrame(() => {
+    const { fishing: f, held } = useGame.getState(), on = held === 'fishing_rod' && f.state !== 'idle' && f.x !== undefined;
+    line.visible = on; if (bob.current) bob.current.visible = on;
+    if (!on || !bob.current) return;
+    const t = wind.uTime.value, bite = f.state === 'bite', fly = clamp((1 - P.swing) * 1.6, 0, 1);
+    const bx = THREE.MathUtils.lerp(rodTip.x, f.x!, fly), bz = THREE.MathUtils.lerp(rodTip.z, f.z!, fly), by = THREE.MathUtils.lerp(rodTip.y, WATER_Y, fly) + Math.sin(fly * Math.PI) * 1.2 + (bite ? -0.06 + Math.sin(t * 26) * 0.05 : Math.sin(t * 2) * 0.012) * fly;
+    bob.current.position.set(bx, by, bz);
+    const a = line.geometry.attributes.position as THREE.BufferAttribute, sag = bite ? 0.05 : 0.5;
+    for (let i = 0; i < N; i++) { const u = i / (N - 1); a.setXYZ(i, rodTip.x + (bx - rodTip.x) * u, rodTip.y + (by + 0.04 - rodTip.y) * u - Math.sin(u * Math.PI) * sag, rodTip.z + (bz - rodTip.z) * u); }
+    a.needsUpdate = true;
   });
-
-  return (
-    <>
-      {createPortal(<HeldModel />, camera)}
-    </>
-  );
+  return <><primitive object={line} /><group ref={bob} visible={false}><mesh><sphereGeometry args={[0.045, 12, 9]} /><meshStandardMaterial color="#c0402c" roughness={0.4} /></mesh><mesh position={[0, 0.06, 0]}><cylinderGeometry args={[0.007, 0.012, 0.07, 6]} /><meshStandardMaterial color="#ece6d4" /></mesh></group></>;
 }
 
-function clamp01(v: number) { return Math.max(0, Math.min(1, v)); }
+export function Rig() {
+  const { camera, scene, gl } = useThree();
+  const acc = useRef({ n: 0, t: 0, scale: 1, good: 0 });
+  const spot = useMemo(() => new THREE.SpotLight('#fff0d4', 0, 48, 0.46, 0.65, 1.3), []);
+  const spotTarget = useMemo(() => new THREE.Object3D(), []);
+  const quality = useGame((s) => s.settings.quality);
+  const size = useThree((s) => s.size);
+
+  useEffect(() => {
+    scene.add(camera); camera.add(spot, spotTarget);
+    spot.target = spotTarget; spotTarget.position.set(0, 0, -6); spot.position.set(0.15, -0.1, 0);
+    return () => { camera.remove(spot, spotTarget); };
+  }, [camera, scene, spot, spotTarget]);
+  const applyScale = () => gl.setPixelRatio(Math.min(window.devicePixelRatio, [1, 1.5, 2][quality]) * acc.current.scale);
+  useEffect(() => { acc.current.scale = 1; applyScale(); }, [quality, size]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useFrame((_, dt) => {
+    const d = Math.min(dt, 0.05);
+    tick(d, true);
+    const s = useGame.getState(), cam = camera as THREE.PerspectiveCamera;
+    if (s.inGame) {
+      const walk = P.distance * 3.6, m = P.grounded ? P.moving : 0;
+      cam.position.set(P.x, P.y + Math.cos(walk) * 0.022 * m, P.z);
+      cam.rotation.set(P.pitch, P.yaw, Math.sin(walk * 0.5) * 0.0022 * m, 'YXZ');
+    } else {
+      const t = wind.uTime.value;
+      cam.position.set(view.x, view.y + Math.sin(t * 0.3) * 0.03, view.z); cam.rotation.set(view.pitch + Math.sin(t * 0.11) * 0.01, view.yaw + Math.sin(t * 0.05) * 0.07, 0, 'YXZ');
+    }
+    const fov = s.inGame ? s.settings.fov + (P.sprint ? 4 : 0) - P.draw * 14 : 55;
+    if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * Math.min(1, d * 9); cam.updateProjectionMatrix(); }
+    wind.uTime.value += d;
+    wind.uWind.value = clamp(s.inGame ? s.weather.wind + s.weather.gust : view.weather.wind, 0, 1);
+    spot.intensity = s.flashlight && s.inGame ? 60 : 0;
+
+    const a = acc.current;
+    a.n += 1; a.t += dt;
+    if (a.t > 1) {
+      const fps = a.n / a.t; a.n = 0; a.t = 0;
+      if (s.settings.showFps) useGame.setState({ fps: Math.round(fps) });
+      // Trade sharpness for smoothness when the machine cannot keep up, and take it back cautiously.
+      if (s.settings.adaptive && document.visibilityState === 'visible') {
+        const before = a.scale;
+        if (fps < 44) { a.scale = Math.max(0.55, a.scale - 0.1); a.good = 0; }
+        else if (fps > 57) { if (++a.good > 8 && a.scale < 1) { a.scale = Math.min(1, a.scale + 0.05); a.good = 0; } } else a.good = 0;
+        if (before !== a.scale) applyScale();
+      }
+    }
+  });
+  return <>{createPortal(<Hands />, camera)}<FishingLine /></>;
+}

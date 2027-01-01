@@ -1,20 +1,20 @@
-import { useEffect } from 'react';
-import { useGame, setScreen, addJournal, pushMessage } from './game/store';
+import { useEffect, useState } from 'react';
+import { useGame, setScreen, pushMessage } from './game/store';
+import type { Screen } from './game/store';
 import { GameScene } from './components/GameScene';
 import { HUD } from './ui/HUD';
 import { Inventory, Crafting, Condition, Journal, MapPanel } from './ui/Panels';
-import { MainMenu, PauseMenu, Intro, DeathScreen, loadSettings, applySettings } from './ui/Menus';
+import { MainMenu, PauseMenu, Intro, DeathScreen, Ending, loadSettings, applySettings } from './ui/Menus';
 import { P, keys, onMouseMove } from './game/player';
-import { sim, startRest } from './game/sim';
-import {
-  cancelBuild, castLine, reelFishing, gatherPickup, gatherBush, butcher, feedFire, ignite, fillBottle, drink, placeMarker, cycleHeld, eat, invCount, invRemove, invAdd,
-} from './game/actions';
-import { skillLevel } from './game/items';
-import { POIS, getHeight } from './game/world';
-import { WATER_Y } from './game/constants';
-import { audio } from './game/audio';
+import { sim, startRest, tick, fastForward } from './game/sim';
 import * as A from './game/actions';
 import * as W from './game/world';
+import * as Wild from './game/wildlife';
+import { projectiles } from './game/projectiles';
+import { RECIPES, STRUCTURES } from './game/items';
+import { audio } from './game/audio';
+
+const { cancelBuild, castLine, reelFishing, gatherPickup, gatherBush, butcher, fillBottle, drink, placeMarker, cycleHeld, eat, invCount, invRemove } = A;
 
 function toggleFlashlight() {
   const s = useGame.getState();
@@ -29,18 +29,12 @@ function toggleFlashlight() {
   } else useGame.setState({ flashlight: false });
 }
 
+/** Quick-eat: the perishable food closest to spoiling first, then packaged rations. */
 function eatBest() {
-  const s = useGame.getState();
-  const options = s.inv
-    .filter((x) => {
-      const d = x.id;
-      if (d.endsWith('_raw') || d === 'amanita' || d === 'chanterelle' || d === 'bottle_full' || d === 'bottle_clean' || d === 'bottle_empty') return false;
-      return true;
-    })
-  const PREFERRED = ['venison', 'trout', 'pike', 'rabbit', 'grouse', 'perch', 'trail_mix', 'energy_bar', 'hard_biscuit', 'blueberry'];
-  const pick = PREFERRED.map((id) => options.find((o) => o.id === id)).find(Boolean);
+  const order = ['stew', 'venison', 'trout', 'pike', 'rabbit', 'grouse', 'perch', 'blueberry', 'hazelnut', 'jerky', 'trail_mix', 'energy_bar', 'hard_biscuit'];
+  const pick = order.find((id) => useGame.getState().inv.some((x) => x.id === id && (x.fresh ?? 100) >= 30));
   if (!pick) { pushMessage('Nothing good to eat right now.', 'warn'); return; }
-  eat(pick.id);
+  eat(pick);
 }
 
 function interact() {
@@ -54,27 +48,21 @@ function interact() {
       break;
     }
     case 'carcass': butcher(t.carcass!.id); break;
+    case 'drop': A.takeDrop(t.drop!.id); break;
+    case 'track': A.readTrack(t.track!); break;
+    case 'bed': startRest(); break;
+    case 'radio': A.operateRadio(); break;
     case 'structure': {
-      const st = t.structure!;
-      if (st.kind === 'fire') { if (st.lit) feedFire(st); else ignite(st); }
+      // The target may be a few frames old; act on the live structure.
+      const st = s.structures.find((x) => x.id === t.structure!.id);
+      if (!st) break;
+      if (st.kind === 'fire') A.tendFire(st);
       else if (st.kind === 'leanto') startRest();
-      else if (st.kind === 'cache') {
-        useGame.setState({ openCache: st.id });
-        setScreen('inventory');
-        document.exitPointerLock();
-      } else if (st.kind === 'snare') {
-        const now = s.day * 24 + s.hour;
-        if (st.set && (st.readyAt ?? 0) <= now) {
-          const caught = Math.random() < 0.6;
-          useGame.setState({
-            structures: s.structures.map((x) => (x.id === st.id ? { ...x, readyAt: now + 3 + Math.random() * 3 } : x)),
-          });
-          if (caught) {
-            invAdd('rabbit_raw', 1);
-            pushMessage('The snare has a rabbit! Cook it before it spoils.', 'good');
-          } else pushMessage('The snare is empty.', 'info');
-        } else pushMessage('Nothing in the snare yet.', 'info');
-      }
+      else if (st.kind === 'rack') A.tendRack(st);
+      else if (st.kind === 'cabin') A.deliverToSite(st);
+      else if (st.kind === 'bench') openPanel('crafting');
+      else if (st.cache) { useGame.setState({ openCache: st.id }); openPanel('inventory'); }
+      else if (st.kind === 'snare') A.checkSnare(st);
       break;
     }
     case 'water': {
@@ -89,6 +77,8 @@ function interact() {
       break;
     }
     case 'spring': {
+      if (invCount('bottle_empty')) { fillBottle(false); break; }
+      audio.play('drink');
       useGame.setState((x) => ({ vitals: { ...x.vitals, hydration: Math.min(100, x.vitals.hydration + 35) } }));
       pushMessage('Cold, clear spring water. Nothing in it but stone and snow.', 'good');
       break;
@@ -97,47 +87,68 @@ function interact() {
   }
 }
 
+const PANELS: Partial<Record<string, Screen>> = { KeyI: 'inventory', Tab: 'inventory', KeyC: 'crafting', KeyM: 'map', KeyJ: 'journal', KeyH: 'condition' };
+const PANEL_SCREENS: Screen[] = ['inventory', 'crafting', 'map', 'journal', 'condition'];
+function openPanel(screen: Screen) {
+  setScreen(screen); // set first so losing the pointer lock is not read as a pause
+  P.drawing = false;
+  for (const k of Object.keys(keys)) keys[k] = false;
+  document.exitPointerLock?.();
+}
+export function lockPointer() {
+  const c = document.querySelector<HTMLCanvasElement>('.scene canvas');
+  // Browsers refuse a re-lock for about a second after Esc; the on-screen hint covers that case.
+  try { (c?.requestPointerLock() as unknown as Promise<void> | undefined)?.catch?.(() => undefined); } catch { /* ignore */ }
+}
+function closePanel() {
+  useGame.setState({ openCache: null, screen: 'playing' });
+  lockPointer();
+}
+
 export default function App() {
   const screen = useGame((s) => s.screen);
   const inGame = useGame((s) => s.inGame);
 
   useEffect(() => {
-    (window as unknown as { __aw: unknown }).__aw = { game: useGame, P, sim, actions: A, world: W };
+    if (new URLSearchParams(location.search).has('debug')) {
+      (window as unknown as { __aw: unknown }).__aw = { game: useGame, P, sim, actions: A, world: W, wild: Wild, projectiles, RECIPES, STRUCTURES, tick, fastForward, audio, interact };
+    }
     applySettings(loadSettings());
     const down = (e: KeyboardEvent) => {
       const s = useGame.getState();
       if (!s.inGame) return;
-      if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
-      keys[e.code] = true;
-      if (e.repeat) return;
-      if (s.screen !== 'playing') {
-        if (e.code === 'Escape') {
-          if (s.screen === 'paused') { setScreen('playing'); }
-          else if (['inventory', 'crafting', 'map', 'journal', 'condition'].includes(s.screen)) {
-            useGame.setState({ openCache: null });
-            setScreen('playing');
-          }
-        }
+      const el = e.target as HTMLElement;
+      if (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && (el as HTMLInputElement).type === 'text')) {
+        if (e.code === 'Escape') el.blur();
+        return; // typing in the journal is not playing the game
+      }
+      if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code) && s.screen === 'playing') e.preventDefault();
+      if (PANEL_SCREENS.includes(s.screen)) {
+        if (e.repeat) return;
+        if (e.code === 'Escape' || PANELS[e.code] === s.screen) { e.preventDefault(); closePanel(); }
+        else if (PANELS[e.code]) { e.preventDefault(); useGame.setState({ openCache: null }); openPanel(PANELS[e.code]!); }
         return;
       }
+      if (s.screen === 'paused') { if (e.code === 'Escape' && !e.repeat) { setScreen('playing'); lockPointer(); } return; }
+      if (s.screen !== 'playing' || s.sleeping) return;
+      keys[e.code] = true;
+      if (e.repeat) return;
+      const panel = PANELS[e.code];
+      if (panel) { openPanel(panel); return; }
       switch (e.code) {
         case 'Space': P.jump = true; break;
         case 'KeyE': interact(); break;
         case 'KeyR': startRest(); break;
         case 'KeyF': toggleFlashlight(); break;
-        case 'KeyQ': cycleHeld(); break;
+        case 'KeyQ': P.drawing = false; cycleHeld(); break;
         case 'KeyG': eatBest(); break;
+        case 'KeyT': A.quickDrink(); break;
+        case 'KeyB': A.quickTreat(); break;
         case 'KeyN': placeMarker(`Marker ${s.markers.length + 1}`); break;
-        case 'KeyI': setScreen('inventory'); document.exitPointerLock(); break;
-        case 'KeyC': setScreen('crafting'); document.exitPointerLock(); break;
-        case 'KeyM': setScreen('map'); document.exitPointerLock(); break;
-        case 'KeyJ': setScreen('journal'); document.exitPointerLock(); break;
-        case 'KeyH': setScreen('condition'); document.exitPointerLock(); break;
         case 'Backspace': if (s.buildPlan) cancelBuild(); break;
         case 'Escape':
           if (s.buildPlan) { cancelBuild(); break; }
-          setScreen('paused');
-          document.exitPointerLock();
+          openPanel('paused');
           break;
         default: break;
       }
@@ -148,31 +159,38 @@ export default function App() {
       const s = useGame.getState();
       if (!document.pointerLockElement && s.screen === 'playing') {
         // Browser released the mouse without a menu: offer the pause screen.
+        P.drawing = false;
         setScreen('paused');
       }
     };
-    const blur = () => { for (const k of Object.keys(keys)) keys[k] = false; };
+    // Browsers only allow sound after a gesture; any click or key will do.
+    const wake = () => { audio.start(); audio.setVolumes(useGame.getState().settings); };
+    const mouseUp = (e: MouseEvent) => { if (e.button === 0 && P.drawing) A.releaseDraw(); };
+    const blur = () => { P.drawing = false; for (const k of Object.keys(keys)) keys[k] = false; };
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
     window.addEventListener('mousemove', mm);
     document.addEventListener('pointerlockchange', lockChange);
     window.addEventListener('blur', blur);
+    window.addEventListener('pointerdown', wake);
+    window.addEventListener('keydown', wake);
+    window.addEventListener('mouseup', mouseUp);
     return () => {
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
       window.removeEventListener('mousemove', mm);
       document.removeEventListener('pointerlockchange', lockChange);
       window.removeEventListener('blur', blur);
+      window.removeEventListener('pointerdown', wake);
+      window.removeEventListener('keydown', wake);
+      window.removeEventListener('mouseup', mouseUp);
     };
   }, []);
 
-  const inPanel = ['inventory', 'crafting', 'map', 'journal', 'condition'].includes(screen);
-  const showHud = inGame && (screen === 'playing' || screen === 'intro');
   return (
     <div className="app">
-      {inGame && <GameScene />}
-      {inGame && screen === 'playing' && !showPointerHint() && null}
-      {showHud && screen === 'playing' && <HUD />}
+      <GameScene />
+      {inGame && screen === 'playing' && <HUD />}
       {screen === 'playing' && <PointerHint />}
       {!inGame && <MainMenu />}
       {screen === 'intro' && <Intro />}
@@ -183,15 +201,17 @@ export default function App() {
       {screen === 'condition' && <Condition />}
       {screen === 'journal' && <Journal />}
       {screen === 'map' && <MapPanel />}
-      {inPanel && <div className="panel-shade" />}
+      {screen === 'ending' && <Ending />}
     </div>
   );
 }
 
-function showPointerHint() { return !!document.pointerLockElement; }
-
 function PointerHint() {
-  const hintVisible = typeof document !== 'undefined' && !document.pointerLockElement;
-  if (!hintVisible) return null;
-  return <div className="capture-hint">Click to capture the mouse · Esc to pause</div>;
+  const [locked, setLocked] = useState(!!document.pointerLockElement);
+  useEffect(() => {
+    const on = () => setLocked(!!document.pointerLockElement);
+    document.addEventListener('pointerlockchange', on);
+    return () => document.removeEventListener('pointerlockchange', on);
+  }, []);
+  return locked ? null : <div className="capture-hint">Click to look around · Esc to pause</div>;
 }

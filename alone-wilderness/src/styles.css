@@ -41,12 +41,11 @@ button { font: inherit; color: inherit; }
 .field { width: 100%; background: var(--char); color: var(--bone); border: 1px solid var(--line); border-radius: 3px; padding: 8px; font: inherit; margin: 6px 0; }
 
 /* Menus */
-.menu-wrap, .pause-wrap { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background:
-  radial-gradient(ellipse at 50% 30%, rgba(60,80,60,0.25), rgba(15,17,15,0.96) 70%), var(--char); }
+.menu-wrap, .pause-wrap { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(18,21,18,0.5); }
 .menu { width: min(460px, 90vw); text-align: center; }
 .title-sub { letter-spacing: 0.6em; color: var(--bone-dim); font-size: 13px; }
 .title-main { font-family: Georgia, "Times New Roman", serif; font-size: 52px; letter-spacing: 0.08em; margin: 6px 0 4px; font-weight: 400; }
-.title-line { height: 1px; background: linear-gradient(90deg, transparent, var(--moss), transparent); margin: 12px auto 26px; width: 70%; }
+.title-line { height: 1px; background: var(--moss); margin: 12px auto 26px; width: 30%; }
 .menu-nav { display: flex; flex-direction: column; gap: 10px; }
 .menu-nav .btn { width: 100%; padding: 12px; font-size: 15px; }
 .menu-foot { color: var(--bone-dim); font-size: 12px; margin-top: 24px; }
@@ -170,3 +169,16 @@ h3 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.1em; color: v
   .inv-layout, .journal, .cond-grid, .map-wrap { grid-template-columns: 1fr; }
   .map { width: 100%; height: auto; max-height: none; }
 }
+
+.tip { align-self: center; position: absolute; left: 50%; top: 52px; transform: translateX(-50%); max-width: 520px; text-align: center; background: rgba(27,29,26,0.78); border-bottom: 2px solid var(--moss); padding: 8px 16px; font-size: 14px; line-height: 1.45; animation: fadeIn .5s ease; }
+.ending .death-card { border-color: var(--line); max-width: 560px; }
+.ending .death-card h1 { color: var(--bone); }
+.ending p { line-height: 1.6; }
+.ending .btn-row, .death .btn-row { justify-content: center; margin-top: 18px; }
+
+.menu-wrap { justify-content: flex-start; padding-left: 9vw; background: rgba(18,21,18,0.34); }
+.menu-wrap .menu { text-align: left; background: rgba(24,27,23,0.74); padding: 30px 34px; border-radius: 4px; max-height: 94vh; overflow: auto; }
+.menu-wrap .title-line { margin-left: 0; }
+.menu-wrap .menu-nav .btn { text-align: left; }
+.menu-wrap .settings { min-width: 0; }
+.title-main { font-size: 40px; white-space: nowrap; }

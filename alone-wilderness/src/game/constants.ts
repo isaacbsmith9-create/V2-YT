@@ -19,4 +19,6 @@ export const SAVE_SLOTS = 3;
 export const AUTOSAVE_SEC = 150;
 export const BACKPACK_SLOTS = 16;
 export const BACKPACK_MAX_KG = 16;
+export const FRAME_SLOTS = 8;           // extra room with the pack frame
+export const FRAME_KG = 10;
 export const GAME_HOUR_REAL_SEC = DAY_LENGTH_SEC / 24;

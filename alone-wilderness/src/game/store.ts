@@ -2,10 +2,10 @@ import { create } from 'zustand';
 import { WORLD_SEED, START_HOUR } from './constants';
 import { DEFAULT_VITALS, EnvSample, Vitals } from './survival';
 import { SkillId, Slotname, StructureDef } from './items';
-import { WeatherKind, WEATHER } from './weather';
+import { WeatherKind } from './weather';
 import { Region } from './world';
 
-export type Screen = 'menu' | 'intro' | 'playing' | 'paused' | 'inventory' | 'crafting' | 'map' | 'journal' | 'condition' | 'settings' | 'load' | 'credits' | 'dead';
+export type Screen = 'menu' | 'intro' | 'playing' | 'paused' | 'inventory' | 'crafting' | 'map' | 'journal' | 'condition' | 'settings' | 'load' | 'credits' | 'dead' | 'ending';
 
 export interface Slot { id: string; qty: number; fresh?: number }
 export type Equipment = Partial<Record<Slotname, string>>;
@@ -19,23 +19,27 @@ export interface Structure {
   set?: boolean;        // snare set
   readyAt?: number;     // game-time hour when snare may have caught something
   built: number;
+  need?: Record<string, number>; // cabin: materials still to be delivered
+  rack?: { id: string; prog: number }[]; // drying rack contents
 }
+/** An item lying on the ground: overflow, discards, felled timber, spent arrows. */
+export interface Drop { id: number; item: string; qty: number; x: number; z: number; fresh?: number }
 export interface Carcass { id: number; sp: string; x: number; z: number; t: number; meat: string; meatQty: number; hide: number; }
 export interface Marker { id: number; x: number; z: number; label: string }
 export interface JournalEntry { id: number; day: number; hour: number; title: string; text: string; cat: 'discovery' | 'survival' | 'clue' | 'note' | 'story' }
 
 export interface Settings {
   master: number; ambience: number; sfx: number;
-  sensitivity: number; fov: number; quality: 0 | 1 | 2; showFps: boolean; invertY: boolean;
+  sensitivity: number; fov: number; quality: 0 | 1 | 2; showFps: boolean; invertY: boolean; tips: boolean; adaptive: boolean;
 }
 export const DEFAULT_SETTINGS: Settings = {
-  master: 0.8, ambience: 0.6, sfx: 0.8, sensitivity: 1, fov: 68, quality: 1, showFps: false, invertY: false,
+  master: 0.8, ambience: 0.6, sfx: 0.8, sensitivity: 1, fov: 72, quality: 1, showFps: false, invertY: false, tips: true, adaptive: true,
 };
 
 export interface WeatherState { kind: WeatherKind; cloud: number; rain: number; wind: number; fog: number; timer: number; gust: number }
 export interface Msg { id: number; text: string; t: number; tone: 'info' | 'warn' | 'good' | 'bad' }
 
-export interface FishingState { state: 'idle' | 'wait' | 'bite'; t: number; bait: boolean; lengthT: number }
+export interface FishingState { state: 'idle' | 'wait' | 'bite'; t: number; bait: boolean; lengthT: number; x?: number; z?: number }
 
 export interface GameState {
   screen: Screen;
@@ -64,6 +68,10 @@ export interface GameState {
   journal: JournalEntry[];
   clues: string[];
   carcasses: Carcass[];
+  drops: Drop[];
+  tipsDone: string[];
+  tip: string | null;
+  rescued: boolean;
   buildPlan: StructureDef['id'] | null;
   fishing: FishingState;
   flashlight: boolean;
@@ -80,9 +88,6 @@ export interface GameState {
   fps: number;
   stats: { kills: number; catches: number; crafts: number; distance: number };
   introSeen: boolean;
-  intentPause: boolean;
-  hintSeen: boolean;
-  journalFilter: string;
   durability: Record<string, number>;
   openCache: number | null;
 }
@@ -113,6 +118,10 @@ export const INITIAL: Omit<GameState, 'screen' | 'settings'> & { settings: Setti
   journal: [],
   clues: [],
   carcasses: [],
+  drops: [],
+  tipsDone: [],
+  tip: null,
+  rescued: false,
   buildPlan: null,
   fishing: { state: 'idle', t: 0, bait: false, lengthT: 0 },
   flashlight: false,
@@ -129,9 +138,6 @@ export const INITIAL: Omit<GameState, 'screen' | 'settings'> & { settings: Setti
   fps: 0,
   stats: { kills: 0, catches: 0, crafts: 0, distance: 0 },
   introSeen: false,
-  intentPause: false,
-  hintSeen: false,
-  journalFilter: 'all',
   durability: {},
   openCache: null,
 };
@@ -142,6 +148,8 @@ export const useGame = create<GameState>()(() => ({ ...INITIAL, screen: 'menu' a
 
 export function pushMessage(text: string, tone: Msg['tone'] = 'info') {
   const s = useGame.getState();
+  const last = s.msgs[s.msgs.length - 1];
+  if (last && last.text === text && performance.now() - last.t < 1500) return; // no stutter on key mashing
   const msgs = [...s.msgs, { id: msgSeq++, text, t: performance.now(), tone }].slice(-6);
   useGame.setState({ msgs });
 }
@@ -157,5 +165,3 @@ export function setScreen(screen: Screen) {
 }
 
 export function journalSeqFromSave(maxId: number) { jSeq = Math.max(jSeq, maxId + 1); }
-export function messageSeqReset() { msgSeq = 1; }
-export const WEATHER_PARAMS = WEATHER;

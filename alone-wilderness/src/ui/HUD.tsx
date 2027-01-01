@@ -1,9 +1,11 @@
+import { useEffect, useReducer } from 'react';
 import { useGame } from '../game/store';
+import { P } from '../game/player';
 import { WEATHER } from '../game/weather';
 import { REGION_NAMES } from '../game/world';
 import { timeStr } from '../game/actions';
 import { Bar } from './common';
-import { ITEMS } from '../game/items';
+import { ITEMS, STRUCTURES } from '../game/items';
 
 function compassLabel(yaw: number) {
   const deg = ((-yaw * 180) / Math.PI + 360 * 10) % 360;
@@ -11,8 +13,15 @@ function compassLabel(yaw: number) {
   return { deg: Math.round(deg), dir: dirs[Math.round(deg / 45) % 8] };
 }
 
+/** The world changes every frame; the HUD only needs to look ten times a second. */
+function useThrottledGame(ms: number) {
+  const [, bump] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => { const id = window.setInterval(bump, ms); return () => window.clearInterval(id); }, [ms]);
+  return useGame.getState();
+}
+
 export function HUD() {
-  const s = useGame();
+  const s = useThrottledGame(100);
   const v = s.vitals;
   const compass = compassLabel(s.pos.yaw);
   const w = WEATHER[s.weather.kind];
@@ -44,15 +53,16 @@ export function HUD() {
         </div>
       </div>
       <div className="hud-bottom-right">
-        <div className="held">{s.held ? `Holding: ${ITEMS[s.held]?.name ?? s.held}` : 'Hands empty'}</div>
+        <div className="held">{s.held ? `${ITEMS[s.held]?.name ?? s.held}${s.held === 'bow' ? ` · ${s.inv.reduce((a, x) => a + (x.id === 'arrow' ? x.qty : 0), 0)} arrows` : ''}${ITEMS[s.held]?.durability ? ` · ${Math.round(((s.durability[s.held] ?? ITEMS[s.held].durability!) / ITEMS[s.held].durability!) * 100)}%` : ''}` : 'Hands empty'}</div>
         {s.flashlight && <div className="held">Flashlight on</div>}
-        {s.buildPlan && <div className="held">Placing {s.buildPlan === 'fire' ? 'fire ring' : s.buildPlan} — LMB place, RMB cancel</div>}
+        {s.buildPlan && <div className="held">Placing {STRUCTURES.find((x) => x.id === s.buildPlan)?.name.toLowerCase()} — LMB place, RMB cancel</div>}
       </div>
-      <div className="crosshair" />
+      {s.tip && !s.sleeping && <div className="tip">{s.tip}</div>}
+      <div className="crosshair" style={P.drawing ? { transform: `translate(-50%, -50%) scale(${3.2 - P.draw * 2})` } : undefined} />
       {s.prompt && <div className="prompt">{s.prompt}</div>}
-      {s.fishing.state !== 'idle' && <div className="fish-state">{s.fishing.state === 'bite' ? 'BITE! press E' : 'Waiting for a bite…'}</div>}
+      {s.fishing.state !== 'idle' && <div className="fish-state">{s.fishing.state === 'bite' ? 'The line jerks — press E' : 'Waiting for a bite…'}</div>}
       <div className="messages">
-        {s.msgs.slice(-4).map((m) => <div key={m.id} className={`msg msg-${m.tone}`}>{m.text}</div>)}
+        {s.msgs.filter((m) => performance.now() - m.t < 7000).slice(-4).map((m) => <div key={m.id} className={`msg msg-${m.tone}`}>{m.text}</div>)}
       </div>
       {s.settings.showFps && <div className="fps">{s.fps} fps</div>}
       {s.sleeping && <div className="sleep-fade">Sleeping…</div>}

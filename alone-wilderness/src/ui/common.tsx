@@ -1,4 +1,15 @@
-import { ReactNode } from 'react';
+import { useEffect } from 'react';
+import type { ReactNode } from 'react';
+
+/** Esc steps back out of a sub-screen instead of reaching the game underneath. */
+export function useEscape(back: (() => void) | null) {
+  useEffect(() => {
+    if (!back) return;
+    const on = (e: KeyboardEvent) => { if (e.code === 'Escape') { e.stopPropagation(); e.preventDefault(); back(); } };
+    window.addEventListener('keydown', on, true);
+    return () => window.removeEventListener('keydown', on, true);
+  }, [back]);
+}
 
 export function Bar({ label, value, max = 100, tone = 'neutral', warn = false }: { label: string; value: number; max?: number; tone?: 'neutral' | 'good' | 'cold' | 'warm' | 'bad'; warn?: boolean }) {
   const pct = Math.max(0, Math.min(100, (value / max) * 100));

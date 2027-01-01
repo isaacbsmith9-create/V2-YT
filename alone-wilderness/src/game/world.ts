@@ -33,21 +33,21 @@ export interface Poi {
 export const POIS: Poi[] = [
   { id: 'wreck', name: 'Expedition Wreck', kind: 'wreck', x: 40, z: 150, radius: 26,
     loot: ['torn_map', 'tent_cloth', 'rope', 'bandage', 'expedition_roster'],
-    note: 'The group’s camp was torn apart. A torn tent, split gear bags, and a shredded trail map. Someone dragged the tent uphill.' },
+    note: 'This was the group’s camp. A collapsed tent, split gear bags, half a trail map. No blood. They left in a hurry, but they left on foot.' },
   { id: 'dock', name: 'Old Fishing Dock', kind: 'dock', x: 86, z: -52, radius: 14,
-    loot: ['hook', 'tin_can'], note: 'Weathered planks reach into the lake. A hook is still tied to the rail with cord.' },
+    loot: ['hook', 'tin_can', 'lake_note'], note: 'Weathered planks reach into the lake. A hook is still tied to the rail with cord.' },
   { id: 'cabin', name: 'Forgotten Cabin', kind: 'cabin', x: -460, z: 40, radius: 16,
     loot: ['wool_sweater', 'cookpot', 'matches', 'ranger_notes_1'],
     note: 'A cabin with a stone chimney and a broken shutter. Someone wrote a weather log on the wall in charcoal.' },
   { id: 'station', name: 'Ranger Station', kind: 'station', x: -560, z: -170, radius: 20,
     loot: ['ranger_notes_2', 'rain_poncho', 'tin_can', 'matches'],
-    note: 'A ranger station with a radio dish that no longer points anywhere. A bulletin board lists a missing-persons sign-in sheet.' },
+    note: 'A ranger station, shut for the season. The two-way radio on the desk is intact, but its battery is dead and the fuse holder is empty. With a battery and a fuse it might still reach someone.' },
   { id: 'logging', name: 'Logging Camp', kind: 'logging', x: -130, z: 380, radius: 30,
-    loot: ['rope', 'tin_can', 'firewood', 'firewood'], note: 'Stacked stumps and a rusted winch. Old saw teeth lie in the moss.' },
+    loot: ['rope', 'tin_can', 'fuse', 'firewood'], note: 'Stacked stumps and a rusted winch. Old saw teeth lie in the moss.' },
   { id: 'cave', name: 'Limestone Cave', kind: 'cave', x: 300, z: -250, radius: 12,
-    loot: ['flint', 'flint', 'stone'], note: 'A dry cave mouth breathes cold air. Someone scratched an arrow pointing deeper in.' },
+    loot: ['flint', 'flint', 'cave_note'], note: 'A dry cave mouth breathes cold air. Someone scratched an arrow pointing deeper in.' },
   { id: 'cairn', name: 'Summit Cairn', kind: 'cairn', x: -200, z: -520, radius: 10,
-    loot: ['expedition_note'], note: 'A hand-built cairn with a tin box. Inside: a note in a familiar handwriting, dated three days after the accident.' },
+    loot: ['expedition_note'], note: 'A hand-built cairn with a tin box. Inside: a note in handwriting you know, dated three days after the slide.' },
   { id: 'spring', name: 'Hidden Spring', kind: 'spring', x: 520, z: 420, radius: 9,
     loot: ['blueberry', 'blueberry'], note: 'A clear spring feeds a mossy basin. The water tastes of stone and snow.' },
 ];
@@ -78,14 +78,55 @@ export function regionAt(x: number, z: number): Region {
 
 const S = WORLD_SEED;
 
+/** Walking trails between the start, the lake and the main landmarks. */
+export const TRAILS: [number, number][][] = [
+  [[-18, -10], [20, -22], [52, -30], [74, -48]],
+  [[-18, -10], [0, 50], [28, 100], [40, 140]],
+  [[28, 100], [-40, 200], [-90, 300], [-126, 368]],
+  [[-18, -10], [-110, 20], [-230, 5], [-350, 40], [-452, 48]],
+  [[-460, 48], [-520, -60], [-552, -158]],
+  [[-556, -166], [-430, -330], [-300, -440], [-206, -512]],
+];
+export function trailDistance(x: number, z: number): number {
+  let best = 1e9;
+  for (const t of TRAILS) for (let i = 0; i < t.length - 1; i++) {
+    const a = t[i], b = t[i + 1];
+    if (x < Math.min(a[0], b[0]) - 12 || x > Math.max(a[0], b[0]) + 12 || z < Math.min(a[1], b[1]) - 12 || z > Math.max(a[1], b[1]) + 12) continue;
+    // a slow sideways wander keeps trails from looking ruler-straight
+    const wob = Math.sin(x * 0.07 + z * 0.05) * 2.2;
+    best = Math.min(best, distToSeg(x + wob, z - wob, a[0], a[1], b[0], b[1]));
+  }
+  return best;
+}
+
+/** Levelled ground under landmarks so buildings do not sink into or float over slopes. */
+const PAD_R: Partial<Record<PoiKind, number>> = { cabin: 8, station: 9, wreck: 7, logging: 12, spring: 6, cave: 5 };
+let pads: { x: number; z: number; r: number; h: number }[] | null = null;
+
 export function getHeight(x: number, z: number): number {
+  let h = rawHeight(x, z);
+  if (!pads) pads = POIS.filter((p) => PAD_R[p.kind]).map((p) => ({ x: p.x, z: p.z, r: PAD_R[p.kind]!, h: rawHeight(p.x, p.z) }));
+  for (const p of pads) {
+    const dx = x - p.x, dz = z - p.z, out = p.r * 2.2;
+    if (dx > out || dx < -out || dz > out || dz < -out) continue;
+    h = lerp(h, p.h, smoothstep(out, p.r, Math.hypot(dx, dz)));
+  }
+  return h;
+}
+
+function rawHeight(x: number, z: number): number {
   let h = 8 + fbm(x * 0.0035, z * 0.0035, S, 4) * 26 + fbm(x * 0.012, z * 0.012, S + 5, 4) * 6 +
     fbm(x * 0.07, z * 0.07, S + 9, 3) * 0.9;
   const hi = smoothstep(-330, -520, z);
   h += hi * (38 + fbm(x * 0.006, z * 0.006, S + 3, 4) * 22);
   const fx = smoothstep(-340, -420, x);
   h = lerp(h, h * 0.7 + 2, fx);
+  // Dry land never dips below the water table, so there are no waterless 'ponds'.
+  if (h < 4) h = 1.2 + 2.8 * Math.exp((h - 4) / 2.8);
   const dl = Math.hypot(x - LAKE.x, z - LAKE.z);
+  // Land eases down to beaches and floodplain instead of dropping in off a cliff.
+  const shore = Math.max(smoothstep(LAKE.r + 90, LAKE.r + 14, dl), dl < LAKE.r ? 0 : smoothstep(RIVER_HALF_W + 62, RIVER_HALF_W + 10, riverDistance(x, z)) * 0.92);
+  if (shore > 0) h = lerp(h, 0.9 + h * 0.1, shore);
   const lf = smoothstep(LAKE.r + 22, LAKE.r - 14, dl);
   if (lf > 0) {
     const basin = -4 - Math.max(0, LAKE.r - dl) * 0.09;
@@ -105,6 +146,7 @@ export function rockyAt(x: number, z: number): number {
 }
 
 export type TreeKind = 0 | 1 | 2 | 3 | 4; // 0 spruce, 1 fir, 2 pine, 3 broadleaf, 4 snag
+const TREE_R = [0.3, 0.24, 0.3, 0.22, 0.24]; // trunk radius at unit scale
 export interface Tree { id: string; x: number; y: number; z: number; kind: TreeKind; s: number; rot: number; r: number }
 export interface Rock { x: number; y: number; z: number; s: number; rot: number; r: number; tint: number }
 export interface Tuft { x: number; y: number; z: number; s: number; rot: number; kind: 0 | 1 | 2 }
@@ -128,19 +170,19 @@ function pickFromTable(r: number, table: [string, number][]): string | null {
 
 const PICK_TABLES: Record<Region, { meadow: [string, number][]; rock: [string, number][]; forest: [string, number][] }> = {
   evergreen: {
-    meadow: [['dry_grass', 0.3], ['yarrow', 0.14], ['blueberry_bush', 0.16], ['plantain', 0.1]],
+    meadow: [['dry_grass', 0.3], ['yarrow', 0.14], ['blueberry_bush', 0.16], ['plantain', 0.1], ['fiber', 0.2]],
     rock: [['stone', 0.5], ['flint', 0.08], ['stick', 0.2]],
-    forest: [['stick', 0.3], ['pinecone', 0.2], ['fiber', 0.08], ['chanterelle', 0.08], ['amanita', 0.03], ['plantain', 0.05], ['firewood', 0.05], ['stone', 0.08]],
+    forest: [['stick', 0.28], ['pinecone', 0.14], ['fiber', 0.13], ['chanterelle', 0.08], ['amanita', 0.03], ['plantain', 0.04], ['firewood', 0.05], ['stone', 0.12], ['hazelnut', 0.06], ['grub', 0.05]],
   },
   lake: {
     meadow: [['fiber', 0.35], ['stone', 0.2], ['plantain', 0.1], ['flint', 0.06]],
     rock: [['stone', 0.6], ['flint', 0.2]],
-    forest: [['fiber', 0.3], ['stick', 0.25], ['stone', 0.2]],
+    forest: [['fiber', 0.28], ['stick', 0.25], ['stone', 0.18], ['grub', 0.12], ['hazelnut', 0.06]],
   },
   riverlands: {
     meadow: [['fiber', 0.3], ['dry_grass', 0.15], ['stone', 0.2], ['flint', 0.15]],
     rock: [['flint', 0.3], ['stone', 0.4], ['stick', 0.1]],
-    forest: [['stick', 0.3], ['fiber', 0.2], ['flint', 0.12], ['stone', 0.18]],
+    forest: [['stick', 0.3], ['fiber', 0.2], ['flint', 0.1], ['stone', 0.15], ['grub', 0.08], ['hazelnut', 0.08]],
   },
   highlands: {
     meadow: [['yarrow', 0.25], ['dry_grass', 0.25], ['stone', 0.2]],
@@ -150,12 +192,12 @@ const PICK_TABLES: Record<Region, { meadow: [string, number][]; rock: [string, n
   forgotten: {
     meadow: [['dry_grass', 0.2], ['tin_can', 0.1], ['plantain', 0.1]],
     rock: [['stone', 0.5], ['tin_can', 0.1]],
-    forest: [['stick', 0.3], ['pinecone', 0.2], ['firewood', 0.12], ['tin_can', 0.06], ['cloth', 0.03], ['matches', 0.02], ['rope', 0.03]],
+    forest: [['stick', 0.3], ['pinecone', 0.2], ['firewood', 0.12], ['tin_can', 0.06], ['cloth', 0.03], ['matches', 0.02], ['rope', 0.03], ['battery', 0.01], ['grub', 0.05]],
   },
   deep: {
     meadow: [['blueberry_bush', 0.2], ['chanterelle', 0.12], ['dry_grass', 0.15]],
     rock: [['stone', 0.6], ['flint', 0.1]],
-    forest: [['stick', 0.35], ['firewood', 0.12], ['chanterelle', 0.1], ['amanita', 0.05], ['pinecone', 0.15], ['blueberry_bush', 0.05]],
+    forest: [['stick', 0.35], ['firewood', 0.12], ['chanterelle', 0.1], ['amanita', 0.05], ['pinecone', 0.1], ['blueberry_bush', 0.05], ['hazelnut', 0.08]],
   },
 };
 
@@ -183,7 +225,7 @@ function buildChunk(cx: number, cz: number): Chunk {
   };
 
   // Trees
-  for (let a = 0; a < 110; a++) {
+  for (let a = 0; a < 150; a++) {
     const x = ox + rnd() * CHUNK_SIZE, z = oz + rnd() * CHUNK_SIZE;
     const h = getHeight(x, z);
     if (h < WATER_Y + 0.7) continue;
@@ -193,6 +235,8 @@ function buildChunk(cx: number, cz: number): Chunk {
     const meadow = meadowAt(x, z);
     const dl = Math.hypot(x - LAKE.x, z - LAKE.z);
     const rd = riverDistance(x, z);
+    if (trailDistance(x, z) < 2.6 || POIS.some((p) => Math.hypot(p.x - x, p.z - z) < (PAD_R[p.kind] ?? 4) + 1.5)) continue;
+    if (Math.hypot(x + 18, z + 10) < 7) continue; // clearing at the start
     const roll = rnd();
     let kind: TreeKind | null = null;
     let chance = 0;
@@ -225,9 +269,10 @@ function buildChunk(cx: number, cz: number): Chunk {
         kind = roll < 0.45 ? 3 : roll < 0.75 ? 2 : 0;
         break;
     }
+    chance *= 1 - 0.93 * smoothstep(44, 58, h); // treeline
     if (kind === null || rnd() > chance) continue;
     const s = kind === 4 ? 0.7 + rnd() * 0.4 : kind === 2 ? 1.0 + rnd() * 0.6 : 0.85 + rnd() * 0.75;
-    trees.push({ id: `${key}:t${a}`, x, y: h, z, kind, s, rot: rnd() * Math.PI * 2, r: 0.22 * s + 0.08 });
+    trees.push({ id: `${key}:t${a}`, x, y: h, z, kind, s, rot: rnd() * Math.PI * 2, r: TREE_R[kind] * s + 0.04 });
   }
 
   // Rocks
@@ -237,25 +282,26 @@ function buildChunk(cx: number, cz: number): Chunk {
     const rocky = rockyAt(x, z);
     const slope = slopeAt(x, z);
     const p = Math.max(rocky * 0.5, slope > 0.45 ? 0.5 : 0) + (h > 55 ? 0.3 : 0);
-    if (rnd() > p * 0.6 || h < WATER_Y - 0.5) continue;
+    if (rnd() > p * 0.6 || h < WATER_Y - 0.5 || trailDistance(x, z) < 2.2) continue;
+    if (POIS.some((q) => Math.hypot(q.x - x, q.z - z) < (PAD_R[q.kind] ?? 3))) continue;
     const s = 0.5 + rnd() * rnd() * 2.6;
     rocks.push({ x, y: h - 0.1 * s, z, s, rot: rnd() * Math.PI * 2, r: 0.55 * s, tint: rnd() });
   }
 
   // Ground cover
-  for (let a = 0; a < 170; a++) {
+  for (let a = 0; a < 200; a++) {
     const x = ox + rnd() * CHUNK_SIZE, z = oz + rnd() * CHUNK_SIZE;
     const h = getHeight(x, z);
     if (h < WATER_Y + 0.2) continue;
     if (slopeAt(x, z) > 0.8) continue;
+    if (trailDistance(x, z) < 1.3) continue;
     const meadow = meadowAt(x, z);
     const roll = rnd();
-    tufts.push({ x, y: h, z, s: 0.6 + rnd() * 0.8, rot: rnd() * Math.PI * 2, kind: roll < 0.6 ? 0 : roll < 0.85 ? 1 : 2 });
-    if (meadow < 0.3 && roll > 0.9) tufts[tufts.length - 1].kind = 1;
+    tufts.push({ x, y: h, z, s: 0.6 + rnd() * 0.8, rot: rnd() * Math.PI * 2, kind: meadow > 0.5 ? (roll < 0.6 ? 0 : roll < 0.75 ? 1 : 2) : roll < 0.12 ? 0 : roll < 0.8 ? 1 : 2 });
   }
 
   // Foraging and survey pickups
-  for (let a = 0; a < 16; a++) {
+  for (let a = 0; a < 22; a++) {
     const x = ox + rnd() * CHUNK_SIZE, z = oz + rnd() * CHUNK_SIZE;
     const h = getHeight(x, z);
     if (h < WATER_Y + 0.3 || slopeAt(x, z) > 0.7) continue;
@@ -284,10 +330,8 @@ function buildChunk(cx: number, cz: number): Chunk {
   for (const poi of POIS) {
     if (Math.floor(poi.x / CHUNK_SIZE) !== cx || Math.floor(poi.z / CHUNK_SIZE) !== cz) continue;
     poi.loot.forEach((type, i) => {
-      const ang = (i / poi.loot.length) * Math.PI * 2 + 0.6;
-      const rr = poi.radius * 0.45;
-      const x = poi.x + Math.cos(ang) * rr, z = poi.z + Math.sin(ang) * rr;
-      pickups.push({ id: `poi:${poi.id}:${i}`, type, x, y: getHeight(x, z), z });
+      const [x, z] = lootSpot(poi, i);
+      pickups.push({ id: `poi:${poi.id}:${i}`, type, x, y: groundHeight(x, z), z });
     });
   }
 
@@ -311,6 +355,42 @@ export function chunkOf(x: number, z: number): [number, number] {
   return [Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE)];
 }
 
+/** Loot sits where someone would have left it: on the floor indoors, along the planks, inside the cave. */
+function lootSpot(poi: Poi, i: number): [number, number] {
+  const n = poi.loot.length;
+  if (poi.kind === 'dock') return [80 + i * 4.2, DOCK.z + (i % 2 ? 0.8 : -0.8)];
+  if (poi.kind === 'cabin' || poi.kind === 'station') {
+    const w = poi.kind === 'cabin' ? CABIN.w : STATION.w;
+    return toWorld({ x: poi.x, z: poi.z, rot: POI_ROT[poi.kind]! }, -w / 2 + 1.5 + (i * (w - 2.6)) / Math.max(1, n - 1), i % 2 ? 0.9 : -0.6);
+  }
+  const ang = (i / n) * Math.PI * 2 + 0.6, rr = poi.kind === 'cave' ? 1.5 : poi.kind === 'cairn' ? 1.3 : poi.radius * 0.28;
+  return [poi.x + Math.cos(ang) * rr, poi.z + Math.sin(ang) * rr];
+}
+
+// ----- Large fixed objects at points of interest: drawn by Props, solid here -----
+export interface Solid { x: number; z: number; y: number; s: number; r: number; kind: 'stone' | 'stump' | 'block' }
+function buildSolids(): Solid[] {
+  const out: Solid[] = [];
+  const at = (id: string) => POIS.find((p) => p.id === id)!;
+  const cave = { ...at('cave'), rot: 1.1 };
+  const stone = (lx: number, y: number, lz: number, s: number) => { const [x, z] = toWorld(cave, lx, lz); out.push({ x, z, y, s, r: y < 1.8 ? s * 0.82 : 0, kind: 'stone' }); };
+  for (let i = 0; i < 8; i++) { const a = 0.95 + (i / 7) * (Math.PI * 2 - 1.9); stone(Math.sin(a) * 4, 0.7, Math.cos(a) * 4, 1.85 + (i % 3) * 0.2); }
+  for (let i = 0; i < 6; i++) { const a = 0.75 + (i / 5) * (Math.PI * 2 - 1.5); stone(Math.sin(a) * 3.1, 3.1, Math.cos(a) * 3.1, 2 + (i % 2) * 0.3); }
+  stone(0, 4.4, -0.3, 3); stone(0, 3.9, 2.9, 1.9);
+  for (const [a, d, s] of [[1.6, 7, 2.9], [2.5, 7.4, 3.3], [3.4, 7.6, 3], [4.3, 7.2, 3.2], [5, 7, 2.3]]) stone(Math.sin(a) * d, 0.9, Math.cos(a) * d, s);
+  const log = at('logging');
+  for (let i = 0; i < 12; i++) { const a = i * 2.4, r = 7 + (i % 4) * 3; out.push({ x: log.x + Math.cos(a) * r, z: log.z + Math.sin(a) * r, y: 0, s: 0.42 + (i % 3) * 0.09, r: 0.5, kind: 'stump' }); }
+  out.push({ x: log.x, z: log.z, y: 0, s: 1, r: 1, kind: 'block' });
+  for (const dx of [-1.8, 0, 1.8]) out.push({ x: log.x + dx, z: log.z - 5, y: 0, s: 1, r: 1, kind: 'block' });
+  const spring = at('spring');
+  for (let i = 0; i < 9; i++) { const a = (i / 11) * 6.283; out.push({ x: spring.x + Math.cos(a) * 2.5, z: spring.z + Math.sin(a) * 2.5, y: 0.1, s: 0.45 + (i % 3) * 0.16, r: 0.5, kind: 'stone' }); }
+  const cairn = at('cairn');
+  out.push({ x: cairn.x, z: cairn.z, y: 0, s: 1, r: 0.6, kind: 'block' });
+  return out;
+}
+let solids: Solid[] | null = null;
+export function poiSolids(): Solid[] { return (solids ??= buildSolids()); }
+
 export const felledTrees = new Set<string>();
 
 export interface Circle { x: number; z: number; r: number }
@@ -324,16 +404,105 @@ export function collidersNear(x: number, z: number): Circle[] {
     for (const t of c.trees) if (!felledTrees.has(t.id) && Math.abs(t.x - x) < 3 && Math.abs(t.z - z) < 3) out.push({ x: t.x, z: t.z, r: t.r });
     for (const r of c.rocks) if (Math.abs(r.x - x) < 4 && Math.abs(r.z - z) < 4) out.push({ x: r.x, z: r.z, r: r.r * 0.9 });
   }
-  for (const p of POIS) {
-    if (p.kind === 'cabin' || p.kind === 'station') {
-      if (Math.abs(p.x - x) < 10 && Math.abs(p.z - z) < 10) out.push({ x: p.x, z: p.z, r: 4.2 });
-    }
-  }
+  for (const o of poiSolids()) if (o.r && Math.abs(o.x - x) < 5 && Math.abs(o.z - z) < 5) out.push({ x: o.x, z: o.z, r: o.r });
   return out;
 }
 
+// ----- Buildings: oriented wall boxes and walkable floors -----
+export interface Box { x: number; z: number; hw: number; hd: number }
+export interface Building { x: number; z: number; rot: number; w: number; d: number; y: number; walls: Box[] }
+
+const DOOR = 1.3;
+/** Four walls with a doorway in the +z side, in local coordinates. */
+export function roomWalls(w: number, d: number): Box[] {
+  const t = 0.14, side = (w - DOOR) / 4;
+  return [
+    { x: 0, z: -d / 2, hw: w / 2, hd: t },
+    { x: -w / 2, z: 0, hw: t, hd: d / 2 },
+    { x: w / 2, z: 0, hw: t, hd: d / 2 },
+    { x: -(DOOR / 2 + side), z: d / 2, hw: side, hd: t },
+    { x: DOOR / 2 + side, z: d / 2, hw: side, hd: t },
+  ];
+}
+/** Floor level for a building: just above the highest ground it covers. */
+export function floorLevel(x: number, z: number, rot: number, w: number, d: number): number {
+  let y = -1e9;
+  for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+    const [wx, wz] = toWorld({ x, z, rot }, (i * w) / 2, (j * d) / 2);
+    y = Math.max(y, getHeight(wx, wz));
+  }
+  return y + 0.08;
+}
+export function toWorld(o: { x: number; z: number; rot: number }, lx: number, lz: number): [number, number] {
+  const c = Math.cos(o.rot), s = Math.sin(o.rot);
+  return [o.x + lx * c + lz * s, o.z - lx * s + lz * c];
+}
+export function toLocal(o: { x: number; z: number; rot: number }, wx: number, wz: number): [number, number] {
+  const c = Math.cos(o.rot), s = Math.sin(o.rot), dx = wx - o.x, dz = wz - o.z;
+  return [dx * c - dz * s, dx * s + dz * c];
+}
+export const CABIN = { w: 6, d: 5 };
+export const STATION = { w: 8, d: 5.4 };
+export function makeBuilding(x: number, z: number, rot: number, w: number, d: number): Building {
+  return { x, z, rot, w, d, y: floorLevel(x, z, rot, w, d), walls: roomWalls(w, d) };
+}
+export const POI_ROT: Partial<Record<PoiKind, number>> = { cabin: 0.4, station: -0.3 };
+let poiB: Building[] | null = null;
+export function poiBuildings(): Building[] {
+  if (!poiB) poiB = POIS.filter((p) => p.kind === 'cabin' || p.kind === 'station').map((p) => {
+    const dim = p.kind === 'cabin' ? CABIN : STATION;
+    return makeBuilding(p.x, p.z, POI_ROT[p.kind]!, dim.w, dim.d);
+  });
+  return poiB;
+}
+/** Cabins the player has finished; kept in sync by the store. */
+export const builtCabins: Building[] = [];
+
+/** Push a circle out of any building walls. */
+export function resolveWalls(x: number, z: number, r: number): [number, number] {
+  for (const list of [poiBuildings(), builtCabins]) for (const b of list) {
+    if (Math.abs(b.x - x) > 9 || Math.abs(b.z - z) > 9) continue;
+    let [lx, lz] = toLocal(b, x, z), hit = false;
+    for (const w of b.walls) {
+      const cx = clamp(lx, w.x - w.hw, w.x + w.hw), cz = clamp(lz, w.z - w.hd, w.z + w.hd);
+      const dx = lx - cx, dz = lz - cz, d = Math.hypot(dx, dz);
+      if (d >= r) continue;
+      hit = true;
+      if (d > 1e-5) { lx = cx + (dx / d) * r; lz = cz + (dz / d) * r; }
+      else if (w.hw > w.hd) lz = w.z + Math.sign(lz - w.z || 1) * (w.hd + r);
+      else lx = w.x + Math.sign(lx - w.x || 1) * (w.hw + r);
+    }
+    if (hit) [x, z] = toWorld(b, lx, lz);
+  }
+  return [x, z];
+}
+export function buildingAt(x: number, z: number): Building | null {
+  for (const list of [poiBuildings(), builtCabins]) for (const b of list) {
+    const [lx, lz] = toLocal(b, x, z);
+    if (Math.abs(lx) < b.w / 2 && Math.abs(lz) < b.d / 2) return b;
+  }
+  return null;
+}
+
+/** The old fishing dock runs east from the shore out over the lake. */
+export const DOCK = { x0: 60, x1: 92, z: -52, hw: 1.3, y: 0.62 };
+export function onDock(x: number, z: number) { return x > DOCK.x0 && x < DOCK.x1 && Math.abs(z - DOCK.z) < DOCK.hw; }
+
+/** What the player stands on: terrain, dock planks or a building floor. */
 export function groundHeight(x: number, z: number): number {
-  return getHeight(x, z);
+  const h = getHeight(x, z);
+  if (onDock(x, z)) return Math.max(h, DOCK.y);
+  const b = buildingAt(x, z);
+  return b ? Math.max(h, b.y) : h;
+}
+
+/** Height of the rendered terrain triangle at a point (slightly smoother than getHeight). */
+export function meshHeight(x: number, z: number): number {
+  const [cx, cz] = chunkOf(x, z), c = getChunk(cx, cz), step = CHUNK_SIZE / (CHUNK_RES - 1);
+  const u = (x - cx * CHUNK_SIZE) / step, v = (z - cz * CHUNK_SIZE) / step;
+  const i = Math.min(CHUNK_RES - 2, Math.floor(u)), j = Math.min(CHUNK_RES - 2, Math.floor(v)), fx = u - i, fz = v - j;
+  const k = j * CHUNK_RES + i, a = c.heights[k], b = c.heights[k + 1], d = c.heights[k + CHUNK_RES], e = c.heights[k + CHUNK_RES + 1];
+  return fx + fz < 1 ? a + (b - a) * fx + (d - a) * fz : e + (d - e) * (1 - fx) + (b - e) * (1 - fz);
 }
 
 /** True when shallow or deep water is within reach of the point. */
@@ -351,7 +520,7 @@ export function waterDepthAt(x: number, z: number): number {
 
 export function discoverPoi(x: number, z: number): Poi | null {
   for (const p of POIS) {
-    if (Math.hypot(p.x - x, p.z - z) < 30) return p;
+    if (Math.hypot(p.x - x, p.z - z) < (p.kind === 'cave' || p.kind === 'spring' ? 18 : 30)) return p;
   }
   return null;
 }

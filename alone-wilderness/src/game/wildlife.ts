@@ -1,7 +1,8 @@
 // Wildlife simulation: herd behaviour, detection, predators, tracks. Runs outside React for speed.
 import { WATER_Y } from './constants';
-import { getHeight, regionAt, meadowAt, Region } from './world';
-import { clamp, mulberry } from './rng';
+import { collidersNear, getHeight, regionAt } from './world';
+import type { Region } from './world';
+import { mulberry } from './rng';
 
 export type Species = 'deer' | 'elk' | 'rabbit' | 'bear' | 'wolf' | 'grouse';
 
@@ -50,12 +51,16 @@ export interface Animal {
   bob: number;
   trackT: number;
   flyY: number;
+  bleed: number;   // health lost per second from an arrow or spear wound
+  calm: number;    // predator cool-off after biting
 }
 
-export interface Track { x: number; z: number; sp: Species; life: number; hd: number }
+export interface Track { id: number; x: number; z: number; sp: Species; life: number; hd: number; blood: boolean; read?: boolean }
+export const TRACK_LIFE = 420;
 
 export const animals: Animal[] = [];
 export const tracks: Track[] = [];
+export const MAX_TRACKS = 260;
 let seq = 1;
 let spawnTimer = 0;
 let rng = mulberry(9001);
@@ -63,9 +68,8 @@ let rng = mulberry(9001);
 export interface AnimalCtx {
   px: number; pz: number; noise: number; night: boolean; hour: number;
   fires: { x: number; z: number }[]; playerArmed: boolean; trackingLevel: number; dt: number;
-  playerAttacking: boolean;
 }
-export interface AnimalEvent { kind: 'flee' | 'bite' | 'charge' | 'alarm'; sp: Species; dmg?: number; x: number; z: number }
+export interface AnimalEvent { kind: 'flee' | 'bite' | 'charge' | 'alarm' | 'stalk' | 'howl' | 'bledout'; animal?: Animal; sp: Species; dmg?: number; x: number; z: number }
 
 export function speciesActive(sp: Species, hour: number): boolean {
   const def = SPECIES[sp];
@@ -92,7 +96,7 @@ function spawnGroup(px: number, pz: number, sp: Species) {
     animals.push({
       id: seq++, sp, x, z, y: getHeight(x, z), hd: randDir(),
       state: sp === 'wolf' ? 'rest' : 'graze', timer: 2 + rng() * 6,
-      tx: x, tz: z, hp: def.hp, cd: 0, pack, provoked: 0, bob: rng() * 6, trackT: 0, flyY: 0,
+      tx: x, tz: z, hp: def.hp, cd: 0, pack, provoked: 0, bob: rng() * 6, trackT: 0, flyY: 0, bleed: 0, calm: 0,
     });
   }
 }
@@ -151,8 +155,14 @@ export function updateAnimals(ctx: AnimalCtx): AnimalEvent[] {
     if (a.state === 'dead') { a.timer -= dt; continue; }
     a.cd = Math.max(0, a.cd - dt);
     a.provoked = Math.max(0, a.provoked - dt);
+    a.calm = Math.max(0, a.calm - dt);
+    if (a.bleed > 0) {
+      a.hp -= a.bleed * dt;
+      if (a.hp <= 0) { events.push({ kind: 'bledout', sp: a.sp, x: a.x, z: a.z, animal: a }); continue; }
+    }
     const dx = ctx.px - a.x, dz = ctx.pz - a.z;
     const d = Math.hypot(dx, dz);
+    const playerByFire = ctx.fires.some((f) => Math.hypot(f.x - ctx.px, f.z - ctx.pz) < 6);
     const fireNear = ctx.fires.some((f) => Math.hypot(f.x - a.x, f.z - a.z) < 9);
 
     if (a.state === 'fly') {
@@ -172,7 +182,7 @@ export function updateAnimals(ctx: AnimalCtx): AnimalEvent[] {
       const detectR = def.detect * noiseFactor * nightFactor;
       if (a.state !== 'flee' && a.state !== 'alert' && d < detectR) {
         a.state = 'alert';
-        a.timer = a.sp === 'grouse' ? 0.2 : 0.6 + rng() * 0.4;
+        a.timer = a.sp === 'grouse' ? 0.2 : 0.8 + rng() * 1.2; // a moment of stillness: the hunter's window
         events.push({ kind: 'alarm', sp: a.sp, x: a.x, z: a.z });
       }
       if (a.state === 'alert') {
@@ -199,9 +209,17 @@ export function updateAnimals(ctx: AnimalCtx): AnimalEvent[] {
       }
     } else if (def.predator) {
       if (a.sp === 'wolf') {
-        const huntHour = ctx.night;
-        if (huntHour && !fireNear && d < 42 && ctx.noise < 0.75 && !ctx.playerArmed) {
-          if (a.state !== 'charge') a.state = 'stalk';
+        const huntHour = ctx.night || a.provoked > 0;
+        if (a.calm > 0) {
+          // Having bitten, a wolf backs off and circles before trying again.
+          const away = Math.atan2(a.x - ctx.px, a.z - ctx.pz) + 0.9;
+          if (d < 22) moveToward(a, a.x + Math.sin(away) * 12, a.z + Math.cos(away) * 12, def.run * 0.55, dt);
+          a.state = 'walk'; a.timer = 2; a.tx = a.x; a.tz = a.z;
+        } else if (huntHour && !fireNear && !playerByFire && d < 42 && (!ctx.playerArmed || a.provoked > 0)) {
+          if (a.state !== 'charge' && a.state !== 'stalk') {
+            a.state = 'stalk';
+            events.push({ kind: 'stalk', sp: a.sp, x: a.x, z: a.z });
+          }
           if (d < 9) {
             a.state = 'charge';
             a.timer = 2.5;
@@ -220,7 +238,7 @@ export function updateAnimals(ctx: AnimalCtx): AnimalEvent[] {
           a.timer -= dt;
           moveToward(a, ctx.px, ctx.pz, def.run, dt);
           if (d < 1.8 && a.cd <= 0) {
-            a.cd = 1.4;
+            a.cd = 1.4; a.calm = 5 + rng() * 4;
             events.push({ kind: 'bite', sp: a.sp, dmg: def.dmg + rng() * 4, x: a.x, z: a.z });
           }
           if (a.timer <= 0) a.state = 'stalk';
@@ -232,11 +250,12 @@ export function updateAnimals(ctx: AnimalCtx): AnimalEvent[] {
         }
         if (a.state === 'rest') {
           a.timer -= dt;
-          if (a.timer <= 0 && huntHour) a.state = 'idle';
+          if (a.timer <= 0 && huntHour) { a.state = 'idle'; a.timer = 1; }
+          if (huntHour && d < 150 && rng() < dt * 0.012) events.push({ kind: 'howl', sp: a.sp, x: a.x, z: a.z });
         }
       } else {
         // bear: defensive when provoked or surprised at close range; otherwise roams
-        if (a.state !== 'charge' && (a.provoked > 0 || (d < 5 && rng() < 0.2 * dt) || (ctx.playerAttacking && d < 10))) {
+        if (a.state !== 'charge' && (a.provoked > 0 || (d < 5 && a.calm <= 0 && rng() < 0.35 * dt))) {
           a.state = 'charge'; a.timer = 6; a.provoked = 0;
           events.push({ kind: 'charge', sp: a.sp, x: a.x, z: a.z });
         }
@@ -244,10 +263,10 @@ export function updateAnimals(ctx: AnimalCtx): AnimalEvent[] {
           a.timer -= dt;
           moveToward(a, ctx.px, ctx.pz, def.run, dt);
           if (d < 2.2 && a.cd <= 0) {
-            a.cd = 2.0;
+            a.cd = 2.0; a.calm = 14; a.state = 'idle'; a.timer = 0;
             events.push({ kind: 'bite', sp: a.sp, dmg: def.dmg, x: a.x, z: a.z });
           }
-          if (a.timer <= 0 || d > 30) a.state = 'idle', a.timer = 6;
+          if (a.state === 'charge' && (a.timer <= 0 || d > 30)) a.state = 'idle', a.timer = 6;
         } else if (d < 14) {
           // back away from the player when close but not charged
           const away = Math.atan2(a.x - ctx.px, a.z - ctx.pz);
@@ -276,18 +295,25 @@ export function updateAnimals(ctx: AnimalCtx): AnimalEvent[] {
         if (Math.hypot(a.tx - a.x, a.tz - a.z) < 0.8 || a.timer <= 0) { a.state = 'idle'; a.timer = 3 + rng() * 5; }
       }
     }
-    if (a.state === 'idle' && !def.predator && a.sp === 'wolf') a.state = 'rest';
     if (a.state === 'rest' && a.sp !== 'wolf') a.state = 'idle';
 
+    // Walk around trunks and boulders instead of through them (only where anyone could see)
+    if (d < 70 && a.state !== 'rest' && a.state !== 'graze') {
+      const pad = Math.min(0.4, def.body[2] * 0.5);
+      for (const c of collidersNear(a.x, a.z)) {
+        const ox = a.x - c.x, oz = a.z - c.z, od = Math.hypot(ox, oz), min = c.r + pad;
+        if (od < min && od > 1e-4) { a.x = c.x + (ox / od) * min; a.z = c.z + (oz / od) * min; }
+      }
+    }
     // Tracks when moving
     a.y = getHeight(a.x, a.z);
     a.bob += dt * (a.state === 'walk' || a.state === 'flee' || a.state === 'charge' || a.state === 'stalk' ? 9 : 0);
     a.trackT -= dt;
     if (a.trackT <= 0 && (a.state === 'walk' || a.state === 'flee' || a.state === 'stalk')) {
-      a.trackT = 2.2;
+      a.trackT = a.bleed > 0 ? 0.7 : 2.2;
       if (d < 70) {
-        tracks.push({ x: a.x, z: a.z, sp: a.sp, life: 240, hd: a.hd });
-        if (tracks.length > 260) tracks.shift();
+        tracks.push({ id: seq++, x: a.x, z: a.z, sp: a.sp, life: TRACK_LIFE, hd: a.hd, blood: a.bleed > 0 });
+        if (tracks.length > MAX_TRACKS) tracks.shift();
       }
     }
   }
@@ -314,6 +340,14 @@ export function animalInFront(px: number, pz: number, yaw: number, range: number
   return best;
 }
 
+/** A sudden nearby sound (a missed arrow landing) puts prey to flight. */
+export function alertNear(x: number, z: number, r: number) {
+  for (const a of animals) {
+    if (SPECIES[a.sp].predator || a.state === 'dead' || a.state === 'flee' || a.state === 'fly') continue;
+    if (Math.hypot(a.x - x, a.z - z) < r) { a.state = 'alert'; a.timer = 0.3; }
+  }
+}
+
 export function killAnimal(a: Animal) {
   a.state = 'dead';
   a.timer = 1.5;
@@ -325,5 +359,3 @@ export function resetAnimals() {
   rng = mulberry(Math.floor(Math.random() * 100000) + 1);
 }
 
-export function meadowFactorAt(x: number, z: number) { return meadowAt(x, z); }
-export function clampHd(v: number) { return clamp(v, -10, 10); }

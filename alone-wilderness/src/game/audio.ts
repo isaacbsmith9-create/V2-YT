@@ -1,5 +1,5 @@
 // Procedural environmental audio built with the Web Audio API. No external sound files are needed.
-type Oneshot = 'footstep' | 'chop' | 'splash' | 'thunder' | 'bird' | 'snort' | 'howl' | 'impact' | 'click' | 'cast' | 'reel' | 'fire' | 'rustle' | 'growl';
+type Oneshot = 'footstep' | 'chop' | 'splash' | 'thunder' | 'bird' | 'snort' | 'howl' | 'impact' | 'click' | 'cast' | 'reel' | 'fire' | 'rustle' | 'growl' | 'craft' | 'chord' | 'eat' | 'drink' | 'timber' | 'whoosh' | 'draw' | 'loose' | 'thunk' | 'wade' | 'boards' | 'owl';
 
 class AudioEngine {
   ctx: AudioContext | null = null;
@@ -11,7 +11,10 @@ class AudioEngine {
   rainGain!: GainNode;
   fireGain!: GainNode;
   noiseBuf!: AudioBuffer;
-  lastBird = 0;
+  waterGain!: GainNode;
+  rainFilter!: BiquadFilterNode;
+  nightGain!: GainNode;
+  lastChord = -999;
   levels = { master: 0.8, ambience: 0.6, sfx: 0.8 };
 
   start() {
@@ -58,6 +61,7 @@ class AudioEngine {
     const rain = ctx.createBufferSource();
     rain.buffer = this.noiseBuf; rain.loop = true;
     const rainHP = ctx.createBiquadFilter(); rainHP.type = 'highpass'; rainHP.frequency.value = 1800;
+    this.rainFilter = rainHP;
     this.rainGain = ctx.createGain(); this.rainGain.gain.value = 0;
     rain.connect(rainHP).connect(this.rainGain).connect(this.ambBus);
     rain.start();
@@ -69,6 +73,26 @@ class AudioEngine {
     this.fireGain = ctx.createGain(); this.fireGain.gain.value = 0;
     fire.connect(fireBP).connect(this.fireGain).connect(this.sfxBus);
     fire.start();
+
+    // Running water
+    const water = ctx.createBufferSource();
+    water.buffer = this.noiseBuf; water.loop = true; water.playbackRate.value = 0.8;
+    const waterBP = ctx.createBiquadFilter(); waterBP.type = 'bandpass'; waterBP.frequency.value = 620; waterBP.Q.value = 0.5;
+    this.waterGain = ctx.createGain(); this.waterGain.gain.value = 0;
+    water.connect(waterBP).connect(this.waterGain).connect(this.ambBus);
+    water.start();
+    const wl = ctx.createOscillator(); wl.frequency.value = 0.21;
+    const wlg = ctx.createGain(); wlg.gain.value = 180;
+    wl.connect(wlg).connect(waterBP.frequency); wl.start();
+
+    // Night insects: a high tone pulsed quickly
+    const cr = ctx.createOscillator(); cr.type = 'sine'; cr.frequency.value = 4300;
+    const pulse = ctx.createGain(); pulse.gain.value = 0.5;
+    const pl = ctx.createOscillator(); pl.type = 'square'; pl.frequency.value = 13;
+    const plg = ctx.createGain(); plg.gain.value = 0.5;
+    pl.connect(plg).connect(pulse.gain); pl.start();
+    this.nightGain = ctx.createGain(); this.nightGain.gain.value = 0;
+    cr.connect(pulse).connect(this.nightGain).connect(this.ambBus); cr.start();
   }
 
   setVolumes(v: { master: number; ambience: number; sfx: number }) {
@@ -81,14 +105,21 @@ class AudioEngine {
   }
 
   /** Smoothly sets environmental beds from the world state. */
-  setEnvironment(wind: number, rain: number, fire: number, daylight: number) {
+  setEnvironment(e: { wind: number; rain: number; roof: boolean; fire: number; water: number; night: boolean }) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
-    this.windGain.gain.setTargetAtTime(0.05 + wind * 0.22 * (0.7 + daylight * 0.3), t, 0.6);
-    this.windFilter.frequency.setTargetAtTime(300 + wind * 900, t, 0.6);
-    this.rainGain.gain.setTargetAtTime(rain * 0.16, t, 0.5);
-    this.fireGain.gain.setTargetAtTime(fire * 0.05, t, 0.3);
+    this.windGain.gain.setTargetAtTime(0.04 + e.wind * 0.26, t, 0.6);
+    this.windFilter.frequency.setTargetAtTime(300 + e.wind * 900, t, 0.6);
+    // Under a roof the hiss drops away and a lower drumming takes over.
+    this.rainFilter.frequency.setTargetAtTime(e.roof ? 420 : 1800, t, 0.3);
+    this.rainGain.gain.setTargetAtTime(e.rain * (e.roof ? 0.13 : 0.18), t, 0.5);
+    this.fireGain.gain.setTargetAtTime(e.fire * 0.07, t, 0.3);
+    this.waterGain.gain.setTargetAtTime(e.water * 0.16, t, 0.8);
+    this.nightGain.gain.setTargetAtTime(e.night && e.rain < 0.2 ? 0.006 : 0, t, 2);
+    if (e.fire > 0 && Math.random() < e.fire * 0.5) this.noise(0.03 + Math.random() * 0.04, 'highpass', 1800 + Math.random() * 2500, 0.8, 0.1 * e.fire, 0.001, this.sfxBus);
   }
+  /** Silence the outdoor beds, e.g. when returning to the main menu. */
+  hush() { this.setEnvironment({ wind: 0, rain: 0, roof: false, fire: 0, water: 0, night: false }); }
 
   setListener(x: number, y: number, z: number, yaw: number) {
     if (!this.ctx) return;
@@ -127,6 +158,19 @@ class AudioEngine {
     o.start(t); o.stop(t + dur + 0.05);
   }
 
+  private pad(f: number, dur: number, gain: number, delay: number) {
+    const ctx = this.ctx!, t = ctx.currentTime + delay;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(gain, t + dur * 0.35);
+    g.gain.linearRampToValueAtTime(0, t + dur);
+    g.connect(this.ambBus);
+    for (const det of [-5, 4]) {
+      const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = f; o.detune.value = det;
+      o.connect(g); o.start(t); o.stop(t + dur + 0.1);
+    }
+  }
+
   private dest(x?: number, z?: number): AudioNode {
     if (x === undefined || z === undefined || !this.ctx || !this.ctx.createPanner) return this.sfxBus;
     const p = this.ctx.createPanner();
@@ -136,6 +180,7 @@ class AudioEngine {
     p.rolloffFactor = 1.2;
     p.positionX.value = x; p.positionY.value = 1; p.positionZ.value = z;
     p.connect(this.sfxBus);
+    window.setTimeout(() => p.disconnect(), 6000);
     return p;
   }
 
@@ -161,6 +206,24 @@ class AudioEngine {
       case 'cast': this.noise(0.5, 'bandpass', 1400, 0.9, 0.25, 0.05, d); break;
       case 'reel': this.tone(180, 240, 0.25, 'sawtooth', 0.03, d); break;
       case 'fire': this.noise(0.12, 'highpass', 2500, 0.6, 0.2, 0.002, d); break;
+      case 'craft': for (let i = 0; i < 3; i++) this.tone(300 + Math.random() * 120, 160, 0.07, 'triangle', 0.14, this.sfxBus, i * 0.16); break;
+      case 'eat': for (let i = 0; i < 3; i++) window.setTimeout(() => this.noise(0.09, 'bandpass', 1300 + Math.random() * 500, 1.5, 0.16, 0.005, this.sfxBus), i * 190); break;
+      case 'drink': for (let i = 0; i < 3; i++) this.tone(260 + i * 40, 420 + i * 30, 0.13, 'sine', 0.1, this.sfxBus, i * 0.24); break;
+      case 'timber': this.noise(1.6, 'bandpass', 420, 0.8, 0.5, 0.5, d); window.setTimeout(() => { this.noise(0.9, 'lowpass', 190, 0.8, 1, 0.01, d); this.noise(0.8, 'highpass', 1600, 0.5, 0.25, 0.02, d); }, 1500); break;
+      case 'whoosh': this.noise(0.22, 'bandpass', 900, 1.2, 0.16, 0.06, this.sfxBus); break;
+      case 'draw': this.noise(0.7, 'bandpass', 320, 5, 0.18, 0.2, this.sfxBus); break;
+      case 'loose': this.tone(210, 90, 0.18, 'triangle', 0.25, this.sfxBus); this.noise(0.25, 'highpass', 1800, 0.7, 0.12, 0.005, this.sfxBus); break;
+      case 'thunk': this.noise(0.1, 'lowpass', 500, 1, 0.4, 0.002, d); break;
+      case 'wade': this.noise(0.35, 'bandpass', 900, 0.7, 0.26, 0.04, this.sfxBus); break;
+      case 'boards': this.noise(0.1, 'lowpass', 260, 1.4, 0.5, 0.003, this.sfxBus); break;
+      case 'owl': this.tone(390, 370, 0.28, 'sine', 0.08, d); this.tone(385, 350, 0.55, 'sine', 0.08, d, 0.42); break;
+      case 'chord': {
+        // The only music in the game: a slow suspended chord for a few quiet moments.
+        if (this.ctx.currentTime - this.lastChord < 20) break;
+        this.lastChord = this.ctx.currentTime;
+        [146.8, 220, 293.7, 329.6, 440].forEach((f, i) => this.pad(f, 7, 0.028, i * 0.5));
+        break;
+      }
       case 'rustle': this.noise(0.25, 'bandpass', 2000, 0.6, 0.18, 0.02, d); break;
     }
   }

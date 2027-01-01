@@ -3,48 +3,54 @@ import { AUTOSAVE_SEC, GAME_HOUR_REAL_SEC, INTERACT_RANGE, WATER_Y } from './con
 import { P, updatePlayer } from './player';
 import type { PlayerEvents } from './player';
 import { useGame, pushMessage, addJournal } from './store';
-import type { Structure, Carcass } from './store';
+import type { Structure, Carcass, Drop } from './store';
 import type { EnvSample } from './survival';
 import { baseAmbient, stepVitals, warningsFor } from './survival';
 import type { Vitals } from './survival';
 import { WEATHER, pickNextWeather, weatherDuration } from './weather';
 import { updateAnimals, spawnAnimals, SPECIES } from './wildlife';
-import type { AnimalEvent } from './wildlife';
+import type { AnimalEvent, Track } from './wildlife';
 import { audio } from './audio';
-import { chunkOf, getChunk, getHeight, regionAt, felledTrees, nearWater, discoverPoi, POIS } from './world';
+import { chunkOf, getChunk, getHeight, regionAt, felledTrees, nearWater, discoverPoi, POIS, onDock, buildingAt, poiBuildings, toWorld, riverDistance, LAKE } from './world';
 import type { Pickup, Tree } from './world';
 import { rng01 } from './rng';
 import {
-  discoverNearby, fireWarmthAt, invCount, invRemove, invWeight, saveTo, shelteredAt, timeStr, skillLvl, nearestStructure,
+  discoverNearby, fireWarmthAt, invCount, invRemove, invWeight, saveTo, shelteredAt, timeStr, skillLvl, addXp, spoilTick, strikeAnimal, slay,
+  dropAt, fireAction, nearestTrack, falling, cabinProgress, BUSH_REGROW_H, itemLabel,
 } from './actions';
+import { stepProjectiles } from './projectiles';
+import { currentTip, TIPS } from './tips';
 import { ITEMS } from './items';
 
 export interface Target {
-  kind: 'pickup' | 'tree' | 'carcass' | 'structure' | 'water' | 'spring';
+  kind: 'pickup' | 'tree' | 'carcass' | 'structure' | 'water' | 'spring' | 'drop' | 'track' | 'bed' | 'radio';
   label: string;
   pickup?: Pickup;
   tree?: Tree;
   carcass?: Carcass;
   structure?: Structure;
+  drop?: Drop;
+  track?: Track;
 }
 
 export const lightning = { t: 0, strength: 0 };
 export const sim = {
   target: null as Target | null,
   lastSaveSec: 0,
-  realClock: 0,
-  restSteps: 0,
 };
 
 let uiAcc = 0;
 let interactAcc = 0;
 let discoverAcc = 0;
 let exploreAcc = 0;
+let slowAcc = 0;
 let lastFlags: Record<string, boolean> = {};
 
 export function sampleEnvAt(hour: number, x: number, z: number, kind: keyof typeof WEATHER, rain: number, wind: number): EnvSample {
   const sheltered = shelteredAt(x, z);
-  const warmth = fireWarmthAt(x, z) + (sheltered ? 1.5 : 0);
+  const indoors = !!buildingAt(x, z);
+  const fireHeat = fireWarmthAt(x, z);
+  const warmth = fireHeat + (indoors ? 5 : sheltered ? 1.5 : 0);
   const s = useGame.getState();
   const eq = s.equip;
   const items = ['head', 'body', 'legs', 'feet', 'outer'] as const;
@@ -62,13 +68,13 @@ export function sampleEnvAt(hour: number, x: number, z: number, kind: keyof type
     ambient,
     warmth,
     rain: sheltered ? rain * 0.08 : rain,
-    wind: sheltered ? wind * 0.3 : wind,
+    wind: indoors ? 0 : sheltered ? wind * 0.3 : wind,
     insulation,
     waterproof,
     sheltered,
     alone: true,
     night: hour < 6 || hour >= 19,
-    fireNear: warmth > 0.5,
+    fireNear: fireHeat > 0.5,
   };
 }
 
@@ -85,15 +91,49 @@ export function findTarget(): Target | null {
   for (const c of s.carcasses) {
     if (Math.hypot(c.x - P.x, c.z - P.z) < 2.4 && inFront(c.x, c.z, 0.2)) return { kind: 'carcass', label: `Butcher ${SPECIES[c.sp as keyof typeof SPECIES].name.toLowerCase()} (E)`, carcass: c };
   }
+  // Loose items on the ground
+  {
+    let best: Drop | null = null, bd = INTERACT_RANGE;
+    for (const d of s.drops) {
+      const r = Math.hypot(d.x - P.x, d.z - P.z);
+      if (r < bd && (r < 0.9 || inFront(d.x, d.z, 0.5))) { bd = r; best = d; }
+    }
+    if (best) return { kind: 'drop', label: `Pick up ${best.qty > 1 ? `${best.qty}× ` : ''}${itemLabel(best.item).toLowerCase()} (E)`, drop: best };
+  }
+  // Ranger station radio, on the desk at the back wall
+  for (const b of poiBuildings()) {
+    if (b.w < 7) continue;
+    const [rx, rz] = toWorld(b, 2.4, -2.1);
+    if (Math.hypot(rx - P.x, rz - P.z) < 2.2 && inFront(rx, rz, 0.3)) return { kind: 'radio', label: invCount('battery') && invCount('fuse') ? 'Repair and use the radio (E)' : 'Examine the radio (E)' };
+  }
   // Structures
-  const st = nearestStructure(2.8);
-  if (st && inFront(st.x, st.z, 0.3)) {
+  // Whatever the player is most squarely facing wins; distance only breaks near-ties.
+  let st: Structure | null = null, score = -1e9;
+  for (const x of s.structures) {
+    if (x.kind === 'cabin') continue;
+    const dx = x.x - P.x, dz = x.z - P.z, r = Math.hypot(dx, dz);
+    if (r > 2.8) continue;
+    const facing = r < 0.5 ? 1 : (-Math.sin(P.yaw) * dx - Math.cos(P.yaw) * dz) / r;
+    if (facing > 0.3 && facing - r * 0.12 > score) { score = facing - r * 0.12; st = x; }
+  }
+  st ??= s.structures.find((x) => x.kind === 'cabin' && !!x.need && Math.hypot(x.x - P.x, x.z - P.z) < 5.2) ?? null;
+  if (st) {
     let label = '';
-    if (st.kind === 'fire') label = st.lit ? (invCount('firewood') ? 'Add firewood to fire (E)' : 'Warm up at fire (E)') : 'Light fire (E)';
+    if (st.kind === 'fire') label = { light: 'Light fire (E)', cook: 'Cook and boil (E)', feed: 'Add firewood (E)', warm: 'Check fire (E)' }[fireAction(st)];
     if (st.kind === 'leanto') label = 'Rest in shelter (E)';
     if (st.kind === 'cache') label = 'Open storage cache (E)';
-    if (st.kind === 'snare') label = st.set && (st.readyAt ?? 0) <= s.day * 24 + s.hour ? 'Check snare (E)' : 'Check snare (E)';
+    if (st.kind === 'chest') label = 'Open chest (E)';
+    if (st.kind === 'bench') label = 'Use workbench (E)';
+    if (st.kind === 'rack') label = st.rack?.some((r) => r.prog >= 1) ? 'Take dried meat (E)' : st.rack?.length ? 'Check drying rack (E)' : 'Hang meat to dry (E)';
+    if (st.kind === 'snare') label = 'Check snare (E)';
+    if (st.kind === 'cabin') label = `Build cabin — ${Math.round(cabinProgress(st) * 100)}% (E)`;
     return { kind: 'structure', label, structure: st };
+  }
+  // A bunk in any finished cabin
+  const inside = buildingAt(P.x, P.z);
+  if (inside && inside.w < 7) {
+    const [bx, bz] = toWorld(inside, -2, -1.2);
+    if (Math.hypot(bx - P.x, bz - P.z) < 1.9 && inFront(bx, bz, 0.2)) return { kind: 'bed', label: 'Sleep in the bunk (E)' };
   }
   // Trees for hatchet
   if (s.held === 'hatchet') {
@@ -117,22 +157,24 @@ export function findTarget(): Target | null {
         const g = s.gathered[p.id];
         if (g !== undefined) {
           const isBush = p.type === 'blueberry_bush';
-          if (!(isBush && s.day * 24 + s.hour - g >= 24)) continue;
+          if (!(isBush && s.day * 24 + s.hour - g >= BUSH_REGROW_H)) continue;
         }
         const d = Math.hypot(p.x - P.x, p.z - P.z);
         if (d < bd && inFront(p.x, p.z, 0.55)) { bd = d; best = p; }
       }
     }
     if (best) {
-      const name = best.type.replace(/_/g, ' ');
+      const name = best.type === 'blueberry_bush' ? 'blueberries' : itemLabel(best.type).toLowerCase();
       return { kind: 'pickup', label: `Gather ${name} (E)`, pickup: best };
     }
   }
+  const track = nearestTrack(1.8);
+  if (track) return { kind: 'track', label: 'Study tracks (E)', track };
   // Hidden spring: clean drinking water
   const spring = POIS.find((p) => p.kind === 'spring');
-  if (spring && Math.hypot(spring.x - P.x, spring.z - P.z) < 6) return { kind: 'spring', label: 'Drink from the clean spring (E)' };
+  if (spring && Math.hypot(spring.x - P.x, spring.z - P.z) < 6) return { kind: 'spring', label: invCount('bottle_empty') ? 'Fill bottle from the clean spring (E)' : 'Drink from the clean spring (E)' };
   // Water and fishing spot
-  if (s.held === 'fishing_rod' && nearWater(P.x, P.z, 2.6)) {
+  if (s.held === 'fishing_rod' && (nearWater(P.x, P.z, 2.6) || onDock(P.x, P.z))) {
     const ax = P.x - Math.sin(P.yaw) * 2.2, az = P.z - Math.cos(P.yaw) * 2.2;
     if (getHeight(ax, az) < WATER_Y - 0.2) {
       if (s.fishing.state === 'idle') return { kind: 'water', label: 'Cast the line (E)' };
@@ -143,7 +185,7 @@ export function findTarget(): Target | null {
   if (nearWater(P.x, P.z, 2.0)) {
     const ax = P.x - Math.sin(P.yaw) * 1.6, az = P.z - Math.cos(P.yaw) * 1.6;
     if (getHeight(ax, az) < WATER_Y - 0.15) {
-      return { kind: 'water', label: invCount('bottle_empty') ? 'Fill bottle (E) — untreated' : 'Drink from the water (E) — risky' };
+      return { kind: 'water', label: invCount('bottle_empty') ? 'Fill bottle — untreated (E)' : 'Drink from the water — risky (E)' };
     }
   }
   return null;
@@ -216,42 +258,74 @@ export function startRest(): boolean {
     pushMessage('Rain is soaking you. Sleep in a shelter if you can.', 'warn');
   }
   const h = s.hour;
-  const night = h >= 19 || h < 6;
+  const night = h >= 19 || h < 5.5;
   const hours = night ? (h < 6 ? 6.5 - h : 24 - h + 6.5) : 2;
+  P.drawing = false;
   useGame.setState({ sleeping: true });
   pushMessage(night ? 'You settle in to sleep until dawn.' : 'You rest for a couple of hours.', 'info');
-  window.setTimeout(() => fastForward(hours), 900);
+  const session = s.seed + s.playSec; // a load or new game during the fade cancels the rest
+  window.setTimeout(() => {
+    const n = useGame.getState();
+    if (n.sleeping && n.inGame && Math.abs(n.seed + n.playSec - session) < 5) fastForward(hours);
+  }, 1400);
   return true;
 }
 
-function fastForward(hours: number) {
+/** Burn fuel in every lit fire for a span of game hours. Returns how many went out. */
+function burnFires(hours: number, rain: number): number {
+  const s = useGame.getState();
+  if (!s.structures.some((x) => x.kind === 'fire' && x.lit)) return 0;
+  let out = 0;
+  const structures = s.structures.map((x) => {
+    if (x.kind !== 'fire' || !x.lit) return x;
+    const fuel = (x.fuel ?? 0) - hours * (rain > 0.3 && !shelteredAt(x.x, x.z) ? 2.2 : 1);
+    if (fuel > 0) return { ...x, fuel };
+    out += 1;
+    return { ...x, lit: false, fuel: 0 };
+  });
+  useGame.setState({ structures });
+  return out;
+}
+
+export function fastForward(hours: number) {
   const steps = Math.max(1, Math.round(hours * 60));
-  let s = useGame.getState();
+  const s = useGame.getState();
   let v = s.vitals;
   let hour = s.hour, day = s.day, kind = s.weather.kind, rain = s.weather.rain, wind = s.weather.wind, timer = s.weather.timer;
+  let woke = '';
   for (let i = 0; i < steps; i++) {
     hour += 1 / 60;
     if (hour >= 24) { hour -= 24; day += 1; }
-    timer -= 1 / 60 * GAME_HOUR_REAL_SEC;
+    timer -= GAME_HOUR_REAL_SEC / 60;
     if (timer <= 0) {
       kind = pickNextWeather(kind, Math.floor(rng01() * 1e9));
       timer = weatherDuration(Math.floor(rng01() * 1e9));
     }
-    const target = WEATHER[kind];
-    rain += (target.rain - rain) * 0.05;
-    wind += (target.wind - wind) * 0.05;
+    rain += (WEATHER[kind].rain - rain) * 0.05;
+    wind += (WEATHER[kind].wind - wind) * 0.05;
+    if (i % 10 === 9) burnFires(10 / 60, rain);
     const env = sampleEnvAt(hour, P.x, P.z, kind, rain, wind);
+    const before = v;
     v = stepVitals(v, env, { moving: 0, sprint: false, carryKg: 0, sleeping: true }, 1 / 60);
-    if (v.health <= 0) break;
+    // The body wakes you before sleep becomes fatal. Each reason fires once, on the way down.
+    if (v.core < 34.6 && before.core >= 34.6) woke = 'You wake shivering. Get warm before you sleep again.';
+    else if (v.hydration < 8 && before.hydration >= 8) woke = 'Thirst wakes you. You need water.';
+    else if (v.fullness < 4 && before.fullness >= 4) woke = 'Hunger pains wake you.';
+    else if (v.health < 25 && before.health >= 25) woke = 'Something is badly wrong. You force yourself awake.';
+    if (woke || v.health <= 0) break;
   }
-  const s2 = useGame.getState();
-  useGame.setState({
+  const slept = (day - s.day) * 24 + hour - s.hour;
+  spoilTick(slept);
+  useGame.setState((x) => ({
     hour, day, vitals: { ...v, stamina: 100 }, sleeping: false,
-    weather: { ...s2.weather, kind, rain, wind, timer, cloud: WEATHER[kind].cloud },
-  });
-  pushMessage(`You wake. It is ${timeStr(hour)} on day ${day}.`, 'good');
-  if (v.health <= 0) useGame.setState({ dead: true, deathCause: 'Exposure during rest', screen: 'dead' });
-  if (rng01() < 0.5) addJournal('Slept', 'Rest through the cold. The body heals only when it stops fighting the weather.', 'survival');
+    weather: { ...x.weather, kind, rain, wind, timer, cloud: WEATHER[kind].cloud, fog: WEATHER[kind].fog },
+  }));
+  if (v.health <= 0) { useGame.setState({ dead: true, deathCause: 'Exposure during rest', screen: 'dead' }); return; }
+  pushMessage(woke || `You wake. It is ${timeStr(hour)} on day ${day}.`, woke ? 'bad' : 'good');
+  if (hours > 4 && !woke) {
+    addJournal(`Day ${day}`, rain > 0.3 ? 'Rain on the roof all night. I slept anyway.' : v.core < 36 ? 'A cold night. I need a better fire, or better walls.' : 'Slept through. The valley was quiet when I woke.', 'survival');
+    audio.play('chord');
+  }
 }
 
 function updateWeather(dt: number) {
@@ -280,9 +354,16 @@ function updateWeather(dt: number) {
   useGame.setState({ weather: w });
 }
 
+let stalkWarned = -999;
 function animalEvents(events: AnimalEvent[]) {
   for (const e of events) {
-    if (e.kind === 'flee') {
+    if (e.kind === 'bledout') { if (e.animal) slay(e.animal); }
+    else if (e.kind === 'howl') audio.play('howl', e.x, e.z);
+    else if (e.kind === 'stalk') {
+      const now = useGame.getState().playSec;
+      audio.play('howl', e.x, e.z);
+      if (now - stalkWarned > 25 || now < stalkWarned) { stalkWarned = now; pushMessage('Wolves are circling. Get to a fire, or raise a spear.', 'bad'); }
+    } else if (e.kind === 'flee') {
       if (e.sp === 'deer' || e.sp === 'elk') audio.play('snort', e.x, e.z);
       else audio.play('rustle', e.x, e.z);
     } else if (e.kind === 'alarm') {
@@ -298,7 +379,7 @@ function animalEvents(events: AnimalEvent[]) {
         vitals: {
           ...s.vitals,
           health: Math.max(0, s.vitals.health - dmg),
-          bleeding: Math.min(3, s.vitals.bleeding + 1),
+          bleeding: Math.min(3, s.vitals.bleeding + 0.7),
           stress: Math.min(100, s.vitals.stress + 10),
         },
       });
@@ -325,12 +406,15 @@ function discoverAndExplore(dt: number) {
     const cx = Math.floor(P.x / 30), cz = Math.floor(P.z / 30);
     const r = 1 + Math.floor(skillLvl('navigation') / 4);
     const cells = new Set(s.explored);
-    let added = false;
+    let added = 0;
     for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
       const key = `${cx + dx},${cz + dz}`;
-      if (!cells.has(key)) { cells.add(key); added = true; }
+      if (!cells.has(key)) { cells.add(key); added += 1; }
     }
-    if (added) useGame.setState({ explored: Array.from(cells) });
+    if (added) {
+      useGame.setState({ explored: Array.from(cells) });
+      if (Math.floor(cells.size / 30) > Math.floor((cells.size - added) / 30)) addXp('navigation', 1);
+    }
   }
 }
 
@@ -373,8 +457,8 @@ export function tick(dt: number, playing: boolean) {
   const clampedDt = Math.min(dt, 0.05);
   const s0 = useGame.getState();
   if (!s0.inGame) return;
-  const evs = updatePlayer(clampedDt, playing && s0.screen === 'playing');
-  if (evs.footstep) audio.play('footstep', P.x, P.z);
+  const evs = updatePlayer(clampedDt, playing && s0.screen === 'playing' && !s0.sleeping);
+  if (evs.footstep) audio.play(P.depth > 0.1 ? 'wade' : buildingAt(P.x, P.z) || onDock(P.x, P.z) ? 'boards' : 'footstep');
   if (evs.splash) audio.play('splash', P.x, P.z);
   if (!playing || s0.screen !== 'playing' || s0.dead) {
     // Keep visuals alive while menus are open, but time and survival are paused.
@@ -401,22 +485,29 @@ export function tick(dt: number, playing: boolean) {
     else useGame.setState({ flashBattery: b });
   }
 
-  // Fires burn down; rain puts them out when not sheltered
-  const fires = st2.structures.filter((x) => x.kind === 'fire' && x.lit);
-  if (fires.length) {
-    const rainy = st2.weather.rain > 0.3;
-    const structures = st2.structures.map((x) => {
-      if (x.kind !== 'fire' || !x.lit) return x;
-      const burn = (clampedDt / GAME_HOUR_REAL_SEC) * (rainy && !shelteredAt(x.x, x.z) ? 2.2 : 1);
-      const fuel = (x.fuel ?? 0) - burn;
-      if (fuel <= 0) {
-        pushMessage('A fire has burned out.', 'warn');
-        return { ...x, lit: false, fuel: 0 };
-      }
-      return { ...x, fuel };
-    });
-    useGame.setState({ structures });
+  // Fires burn down, food ages, racks dry. Once a second is plenty.
+  slowAcc += clampedDt;
+  if (slowAcc > 1) {
+    if (burnFires(slowAcc / GAME_HOUR_REAL_SEC, useGame.getState().weather.rain)) pushMessage('A fire has burned out.', 'warn');
+    spoilTick(slowAcc / GAME_HOUR_REAL_SEC);
+    slowAcc = 0;
+    const now = useGame.getState();
+    const done = TIPS.filter((t) => !now.tipsDone.includes(t.id) && t.done(now) && t.id !== 'bleed').map((t) => t.id);
+    if (now.vitals.bleeding <= 0 && !now.tipsDone.includes('bleed')) done.push('bleed');
+    const tip = now.settings.tips ? currentTip(now)?.text ?? null : null;
+    if (done.length || tip !== now.tip) useGame.setState({ tipsDone: done.length ? [...now.tipsDone, ...done] : now.tipsDone, tip });
   }
+
+  // Arrows and spears in flight
+  for (const h of stepProjectiles(clampedDt)) {
+    const { p } = h;
+    if (h.kind === 'animal') {
+      strikeAnimal(h.animal, p.power, true);
+      if (p.item === 'spear' || rng01() < 0.5) dropAt(p.item, 1, p.x, p.z);
+    } else if (h.water) audio.play('splash', p.x, p.z);
+    else { audio.play('thunk', p.x, p.z); if (p.item === 'spear' || rng01() < 0.8) dropAt(p.item, 1, p.x, p.z); }
+  }
+  for (let i = falling.length - 1; i >= 0; i--) { falling[i].t += clampedDt; if (falling[i].t > 6) falling.splice(i, 1); }
 
   // Animals
   const fireList = useGame.getState().structures.filter((x) => x.kind === 'fire' && x.lit).map((x) => ({ x: x.x, z: x.z }));
@@ -424,7 +515,7 @@ export function tick(dt: number, playing: boolean) {
   const events = updateAnimals({
     px: P.x, pz: P.z, noise: P.noise, night: hour < 6 || hour >= 19, hour,
     fires: fireList, playerArmed: useGame.getState().held === 'spear', trackingLevel: skillLvl('tracking'),
-    dt: clampedDt, playerAttacking: false,
+    dt: clampedDt,
   });
   animalEvents(events);
 
@@ -450,12 +541,19 @@ export function tick(dt: number, playing: boolean) {
       warnings,
       ambient: s.env.ambient,
       pos: { x: P.x, z: P.z, yaw: P.yaw, region: regionAt(P.x, P.z), chunk: chunkOf(P.x, P.z) },
-      msgs: s.msgs,
+      stats: { ...s.stats, distance: s.stats.distance + P.distance },
     });
+    P.distance = 0;
     // Ambience beds
-    audio.setEnvironment(s.weather.wind + s.weather.gust, s.weather.rain, fires.length ? 1 : 0, s.hour > 6 && s.hour < 19 ? 1 : 0.4);
+    const fireD = Math.min(99, ...s.structures.filter((f) => f.kind === 'fire' && f.lit).map((f) => Math.hypot(f.x - P.x, f.z - P.z)));
+    const waterD = Math.min(riverDistance(P.x, P.z) - 4, Math.abs(Math.hypot(P.x - LAKE.x, P.z - LAKE.z) - LAKE.r) + 6);
+    const inDoors = shelteredAt(P.x, P.z);
+    audio.setEnvironment({ wind: (s.weather.wind + s.weather.gust) * (inDoors ? 0.4 : 1), rain: s.weather.rain, roof: inDoors, fire: Math.max(0, 1 - fireD / 12), water: Math.max(0, 1 - Math.max(0, waterD) / 45), night: s.hour < 5.5 || s.hour > 20 });
     audio.setListener(P.x, P.y, P.z, P.yaw);
-    if (s.hour > 5.5 && s.hour < 19 && rng01() < 0.012) audio.play('bird', P.x + (rng01() - 0.5) * 60, P.z + (rng01() - 0.5) * 60);
+    const calm = 1 - s.weather.rain;
+    const near = () => [P.x + (rng01() - 0.5) * 70, P.z + (rng01() - 0.5) * 70] as const;
+    if (s.hour > 5 && s.hour < 19.5 && rng01() < (s.hour < 9 ? 0.16 : 0.06) * calm) audio.play('bird', ...near());
+    if ((s.hour > 21 || s.hour < 4.5) && rng01() < 0.012 * calm) audio.play('owl', ...near());
   }
 }
 

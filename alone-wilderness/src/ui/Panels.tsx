@@ -1,14 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useGame, setScreen, pushMessage, addJournal, Slot } from '../game/store';
-import { ITEMS, RECIPES, STRUCTURES, SKILLS, skillLevel, CACHE_SLOTS, itemName, SkillId, Slotname } from '../game/items';
+import { useGame, setScreen, pushMessage } from '../game/store';
+import { ITEMS, RECIPES, STRUCTURES, SKILLS, skillLevel, itemName, SkillId, Slotname } from '../game/items';
 import { Button, Panel, Bar } from './common';
 import {
-  invCount, invWeight, craft, startBuild, eat, drink, equipItem, unequip, setHeld, identify, applyMedicine, placeMarker, addNote,
-  invAdd, invRemove, fillBottle,
+  invWeight, craft, startBuild, eat, drink, equipItem, unequip, setHeld, identify, applyMedicine, placeMarker, addNote,
+  fillBottle, packLimits, storeStack, retrieveStack, discardSlot, stationNear,
 } from '../game/actions';
-import { BACKPACK_MAX_KG, BACKPACK_SLOTS, WATER_Y } from '../game/constants';
-import { REGION_NAMES, POIS, LAKE, RIVER, getHeight, regionAt } from '../game/world';
-import { P } from '../game/player';
+import { WATER_Y } from '../game/constants';
+import { REGION_NAMES, POIS, TRAILS, LAKE, RIVER, getHeight, regionAt } from '../game/world';
 import { CAMPS_HINT } from './hints';
 import { WEATHER } from '../game/weather';
 import { timeStr } from '../game/actions';
@@ -28,32 +27,8 @@ export function Inventory() {
   const [sel, setSel] = useState<number | null>(null);
   const cache = openCache !== null ? structures.find((x) => x.id === openCache) : undefined;
   const weight = invWeight(inv);
+  const max = packLimits(inv);
   const visible = inv.map((slot, i) => ({ slot, i })).filter(({ slot }) => filter === 'all' || ITEMS[slot.id]?.cat === filter);
-
-  const moveToCache = (index: number) => {
-    const st = useGame.getState();
-    const c = st.structures.find((x) => x.id === openCache);
-    if (!c?.cache) return;
-    const slot = st.inv[index];
-    if (!slot) return;
-    const free = c.cache.findIndex((x) => !x);
-    if (free < 0) { pushMessage('The cache is full.', 'warn'); return; }
-    const item: Slot = { ...slot, qty: 1 };
-    invRemove(slot.id, 1);
-    const cacheArr = [...c.cache];
-    cacheArr[free] = item;
-    useGame.setState({ structures: st.structures.map((x) => (x.id === c.id ? { ...x, cache: cacheArr } : x)) });
-  };
-  const moveFromCache = (ci: number) => {
-    const st = useGame.getState();
-    const c = st.structures.find((x) => x.id === openCache);
-    const it = c?.cache?.[ci];
-    if (!c || !it) return;
-    if (invAdd(it.id, 1, it.fresh) <= 0) return;
-    const cacheArr = [...(c.cache ?? [])];
-    cacheArr[ci] = it.qty > 1 ? { ...it, qty: it.qty - 1 } : null;
-    useGame.setState({ structures: st.structures.map((x) => (x.id === c.id ? { ...x, cache: cacheArr } : x)) });
-  };
 
   const selected = sel !== null ? inv[sel] : undefined;
   const def = selected ? ITEMS[selected.id] : undefined;
@@ -68,18 +43,18 @@ export function Inventory() {
             ))}
           </div>
           <div className="weight">
-            <Bar label="Load" value={(weight / BACKPACK_MAX_KG) * 100} tone={weight > BACKPACK_MAX_KG * 0.8 ? 'bad' : 'neutral'} />
-            <span className="sub">{weight.toFixed(1)} / {BACKPACK_MAX_KG} kg · {inv.length}/{BACKPACK_SLOTS} slots</span>
+            <Bar label="Load" value={(weight / max.kg) * 100} tone={weight > max.kg * 0.8 ? 'bad' : 'neutral'} />
+            <span className="sub">{weight.toFixed(1)} / {max.kg} kg · {inv.length}/{max.slots} slots</span>
           </div>
           <div className="slot-grid">
-            {Array.from({ length: BACKPACK_SLOTS }, (_, n) => {
+            {Array.from({ length: max.slots }, (_, n) => {
               const entry = visible.find((v) => v.i === n);
               const slot = inv[n];
               if (!entry || !slot) return <div key={n} className="slot slot-empty" />;
               const d = ITEMS[slot.id];
               const ident = identified.includes(slot.id) || !(slot.id === 'chanterelle' || slot.id === 'amanita');
               return (
-                <button key={n} className={`slot ${sel === n ? 'slot-sel' : ''} ${held === slot.id ? 'slot-held' : ''}`} onClick={() => setSel(n)} onDoubleClick={() => (cache ? moveToCache(n) : null)} type="button">
+                <button key={n} className={`slot ${sel === n ? 'slot-sel' : ''} ${held === slot.id ? 'slot-held' : ''}`} onClick={() => setSel(n)} onDoubleClick={() => { if (cache) { storeStack(cache.id, n); setSel(null); } }} type="button">
                   <span className="slot-name">{itemName(slot.id, ident)}</span>
                   <span className="slot-qty">×{slot.qty}</span>
                   {d?.food && slot.fresh !== undefined && <span className={`slot-fresh ${slot.fresh < 40 ? 'bad' : ''}`}>{Math.round(slot.fresh)}%</span>}
@@ -89,18 +64,18 @@ export function Inventory() {
           </div>
           {cache && (
             <div className="cache">
-              <h3>Storage cache</h3>
+              <h3>{cache.kind === 'chest' ? 'Plank chest' : 'Storage cache'}</h3>
               <div className="cache-grid">
-                {Array.from({ length: CACHE_SLOTS }, (_, i) => {
+                {Array.from({ length: cache.cache?.length ?? 0 }, (_, i) => {
                   const it = cache.cache?.[i];
                   return (
-                    <button key={i} className="slot" onClick={() => it && moveFromCache(i)} type="button" disabled={!it}>
+                    <button key={i} className="slot" onClick={() => it && retrieveStack(cache.id, i)} type="button" disabled={!it}>
                       {it ? <><span className="slot-name">{ITEMS[it.id]?.name ?? it.id}</span><span className="slot-qty">×{it.qty}</span></> : <span className="sub">empty</span>}
                     </button>
                   );
                 })}
               </div>
-              <p className="sub">Double-click a backpack item to store it. Click a cache item to take it back.</p>
+              <p className="sub">Double-click a backpack stack to store it, or select it and press Store. Click a stored stack to take it back.</p>
             </div>
           )}
         </div>
@@ -120,23 +95,23 @@ export function Inventory() {
               <p>{def.desc}</p>
               <p className="sub">{def.kg} kg each · {def.cat}</p>
               <div className="btn-row">
-                {def.food && !(selected.id === 'amanita' && identified.includes('amanita')) && <Button variant="primary" onClick={() => eat(selected.id)}>{def.cat === 'food' ? 'Eat' : 'Drink'}</Button>}
+                {def.food && !(selected.id === 'amanita' && identified.includes('amanita')) && <Button variant="primary" onClick={() => eat(selected.id)}>Eat</Button>}
+                {cache && <Button variant="primary" onClick={() => { storeStack(cache.id, sel!); setSel(null); }}>Store</Button>}
                 {selected.id === 'bottle_full' && <Button onClick={() => drink('bottle_full')}>Drink (risky)</Button>}
                 {selected.id === 'bottle_clean' && <Button onClick={() => drink('bottle_clean')}>Drink</Button>}
                 {selected.id === 'bottle_empty' && <Button onClick={() => fillBottle(true)} title="Fill from a lake or stream at the shore">Fill at shore</Button>}
                 {def.cat === 'medicine' && <Button variant="primary" onClick={() => applyMedicine(selected.id)}>Use</Button>}
                 {def.equip && <Button onClick={() => equipItem(selected.id)}>Wear</Button>}
-                {def.tool && <Button onClick={() => setHeld(selected.id)}>Hold</Button>}
+                {def.tool && selected.id !== 'striker' && <Button onClick={() => setHeld(selected.id)}>Hold</Button>}
                 {(selected.id === 'chanterelle' || selected.id === 'amanita') && !identified.includes(selected.id) && skillLevel(useGame.getState().skills.knowledge) >= 2 && (
                   <Button onClick={() => identify(selected.id)}>Identify</Button>
                 )}
                 {def.cat === 'clue' && <Button onClick={() => pushMessage(def.desc, 'info')}>Read</Button>}
-                <Button variant="danger" onClick={() => { invRemove(selected.id, 1); setSel(null); }}>Discard</Button>
+                <Button variant="danger" onClick={() => { discardSlot(sel!); setSel(null); }}>Drop</Button>
               </div>
             </div>
           ) : <p className="sub">Select an item to see details.</p>}
-          <h3>Quick tips</h3>
-          <p className="sub">Double-click gear in the cache to stash it. Keep water and warmth first.</p>
+          <p className="sub">Quick keys: G eat · T drink · B treat wounds · Q change tool</p>
         </aside>
       </div>
     </Panel>
@@ -146,20 +121,20 @@ export function Inventory() {
 export function Crafting() {
   const inv = useGame((s) => s.inv);
   const skills = useGame((s) => s.skills);
-  const [tab, setTab] = useState<'basic' | 'tools' | 'medicine' | 'camp'>('basic');
+  const [tab, setTab] = useState<'basic' | 'tools' | 'medicine' | 'bench' | 'camp'>(() => (stationNear('bench') ? 'bench' : 'basic'));
   const list = RECIPES.filter((r) => r.category === tab);
   const have = (id: string) => inv.filter((s) => s.id === id).reduce((a, s) => a + s.qty, 0);
   return (
     <Panel title="Crafting" wide onClose={() => closeTo('playing')}>
       <div className="tabs">
-        {(['basic', 'tools', 'medicine', 'camp'] as const).map((t) => (
-          <button key={t} className={`tab ${tab === t ? 'tab-on' : ''}`} onClick={() => setTab(t)} type="button">{t[0].toUpperCase() + t.slice(1)}</button>
+        {(['basic', 'tools', 'medicine', 'bench', 'camp'] as const).map((t) => (
+          <button key={t} className={`tab ${tab === t ? 'tab-on' : ''}`} onClick={() => setTab(t)} type="button">{t === 'bench' ? 'Workbench' : t[0].toUpperCase() + t.slice(1)}</button>
         ))}
       </div>
       {tab !== 'camp' ? (
         <div className="recipe-list">
           {list.map((r) => {
-            const ok = r.needs.every(([id, q]) => have(id) >= q) && (!r.tool || have(r.tool) > 0) && (!r.skill || skillLevel(skills[r.skill as SkillId]) >= (r.minSkill ?? 0));
+            const ok = r.needs.every(([id, q]) => have(id) >= q) && (!r.tool || have(r.tool) > 0) && stationNear(r.station) && (!r.skill || skillLevel(skills[r.skill as SkillId]) >= (r.minSkill ?? 0));
             return (
               <div key={r.id} className={`recipe ${ok ? '' : 'recipe-locked'}`}>
                 <div>
@@ -167,6 +142,7 @@ export function Crafting() {
                   <div className="sub">Makes {r.out[1]}× {ITEMS[r.out[0]].name}</div>
                   <div className="needs">
                     {r.needs.map(([id, q]) => <span key={id} className={have(id) >= q ? 'ok' : 'missing'}>{q}× {ITEMS[id].name} ({have(id)})</span>)}
+                    {r.station && <span className={stationNear(r.station) ? 'ok' : 'missing'}>{r.station === 'fire' ? 'Beside a lit fire' : 'Beside a workbench'}</span>}
                     {r.tool && <span className={have(r.tool) > 0 ? 'ok' : 'missing'}>Tool: {ITEMS[r.tool].name}</span>}
                   </div>
                 </div>
@@ -182,10 +158,11 @@ export function Crafting() {
             return (
               <div key={st.id} className={`recipe ${ok ? '' : 'recipe-locked'}`}>
                 <div>
-                  <strong>{st.name}</strong>
+                  <strong>{st.name}</strong> <span className="sub">{st.tier}</span>
                   <div className="sub">{st.desc}</div>
                   <div className="needs">
                     {st.needs.map(([id, q]) => <span key={id} className={have(id) >= q ? 'ok' : 'missing'}>{q}× {ITEMS[id].name} ({have(id)})</span>)}
+                    {st.build && <span className="sub">Then to finish: {st.build.map(([id, q]) => `${q}× ${ITEMS[id].name}`).join(', ')}</span>}
                     {st.tool && <span className={have(st.tool) > 0 ? 'ok' : 'missing'}>Tool: {ITEMS[st.tool].name}</span>}
                   </div>
                 </div>
@@ -208,7 +185,7 @@ export function Condition() {
   const stats = useGame((s) => s.stats);
   const rows = [
     { label: 'Health', value: v.health, tone: 'bad' as const, why: v.bleeding > 0 ? 'Bleeding is draining you. Bandage the wound.' : v.health < 60 ? 'Recover by eating, drinking, staying warm and resting.' : 'Stable.' },
-    { label: 'Hydration', value: v.hydration, tone: 'good' as const, why: v.hydration < 30 ? 'Find clean water soon. Boil or use a filter.' : 'Hydrated enough for now.' },
+    { label: 'Hydration', value: v.hydration, tone: 'good' as const, why: v.hydration < 30 ? 'Find water soon, and boil it before drinking.' : 'Hydrated enough for now.' },
     { label: 'Fullness', value: v.fullness, tone: 'warm' as const, why: v.fullness < 30 ? 'Hunger is costing energy and warmth.' : 'Fed.' },
     { label: 'Energy', value: v.energy, tone: 'neutral' as const, why: v.energy < 30 ? 'Fatigue slows you. Rest in shelter.' : 'Rested enough.' },
     { label: 'Stress', value: v.stress, tone: 'bad' as const, why: v.stress > 60 ? 'Isolation and fear narrow your vision. Fire, food and rest help.' : 'Holding together.' },
@@ -240,7 +217,7 @@ export function Condition() {
           <h3>Skills</h3>
           {SKILLS.map((sk) => <p key={sk.id}><strong>{sk.name}</strong> {skillLevel(skills[sk.id])}/10 <span className="sub">— {sk.desc}</span></p>)}
           <h3>Expedition record</h3>
-          <p className="sub">Kills {stats.kills} · Catches {stats.catches} · Crafts {stats.crafts}</p>
+          <p className="sub">Animals taken {stats.kills} · Fish caught {stats.catches} · Things made {stats.crafts} · Walked {(stats.distance / 1000).toFixed(1)} km</p>
         </div>
       </div>
     </Panel>
@@ -355,14 +332,28 @@ export function MapPanel() {
     ctx.beginPath();
     RIVER.forEach(([x, z], i) => { const [px, py] = toPx(x, z); if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py); });
     ctx.strokeStyle = 'rgba(160,200,210,0.5)'; ctx.lineWidth = 2; ctx.stroke();
+    // Trails show once walked
+    const seen = new Set(explored);
+    ctx.strokeStyle = 'rgba(214,190,146,0.65)'; ctx.lineWidth = 1.4; ctx.setLineDash([3, 3]);
+    for (const t of TRAILS) for (let i = 0; i < t.length - 1; i++) {
+      const [a, b] = [t[i], t[i + 1]], n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 15);
+      for (let k = 0; k < n; k++) {
+        const x0 = a[0] + ((b[0] - a[0]) * k) / n, z0 = a[1] + ((b[1] - a[1]) * k) / n, x1 = a[0] + ((b[0] - a[0]) * (k + 1)) / n, z1 = a[1] + ((b[1] - a[1]) * (k + 1)) / n;
+        if (!seen.has(`${Math.floor(x0 / 30)},${Math.floor(z0 / 30)}`)) continue;
+        ctx.beginPath(); ctx.moveTo(...(toPx(x0, z0) as [number, number])); ctx.lineTo(...(toPx(x1, z1) as [number, number])); ctx.stroke();
+      }
+    }
+    ctx.setLineDash([]);
     // POIs
     ctx.font = '12px system-ui';
     for (const p of POIS) {
       const [px, py] = toPx(p.x, p.z);
+      // Only the dock is marked on the scrap of map you start with.
       const known = discovered.includes(p.id);
-      ctx.fillStyle = known ? '#e9e4d6' : 'rgba(233,228,214,0.25)';
+      if (!known && p.id !== 'dock') continue;
+      ctx.fillStyle = known ? '#e9e4d6' : 'rgba(233,228,214,0.45)';
       ctx.beginPath(); ctx.arc(px, py, 5, 0, Math.PI * 2); ctx.fill();
-      if (known) ctx.fillText(p.name, px + 8, py + 4);
+      ctx.fillText(p.name, px + 8, py + 4);
     }
     for (const st of structures) {
       const [px, py] = toPx(st.x, st.z);
@@ -379,7 +370,7 @@ export function MapPanel() {
     const [ppx, ppy] = toPx(pos.x, pos.z);
     ctx.save();
     ctx.translate(ppx, ppy);
-    ctx.rotate(-pos.yaw + Math.PI);
+    ctx.rotate(-pos.yaw);
     ctx.fillStyle = '#f2efe6';
     ctx.beginPath(); ctx.moveTo(0, -9); ctx.lineTo(6, 7); ctx.lineTo(0, 3); ctx.lineTo(-6, 7); ctx.closePath(); ctx.fill();
     ctx.restore();
@@ -396,7 +387,7 @@ export function MapPanel() {
     const rect = e.currentTarget.getBoundingClientRect();
     const x = ((e.clientX - rect.left) / rect.width) * 2000 - 1000;
     const z = ((e.clientY - rect.top) / rect.height) * 2000 - 1000;
-    setHover(`${Math.round(x)} E, ${Math.round(z)} S · ${REGION_NAMES[regionAt(x, z)]}`);
+    setHover(explored.includes(`${Math.floor(x / 30)},${Math.floor(z / 30)}`) ? REGION_NAMES[regionAt(x, z)] : 'Unexplored');
   };
   return (
     <Panel title="Map" wide onClose={() => closeTo('playing')}
@@ -407,7 +398,7 @@ export function MapPanel() {
           <p><span className="dot dot-poi" /> Discovered place</p>
           <p><span className="dot dot-camp" /> Camp structure</p>
           <p><span className="dot dot-marker" /> Your marker</p>
-          <p className="sub">You are at {Math.round(pos.x)} E, {Math.round(pos.z)} S.</p>
+          <p className="sub">You are {Math.abs(Math.round(pos.x))} m {pos.x >= 0 ? 'east' : 'west'} and {Math.abs(Math.round(pos.z))} m {pos.z >= 0 ? 'south' : 'north'} of where you fell.</p>
           <p className="sub">Region: {REGION_NAMES[pos.region]}</p>
           <p className="sub">Tip: the lake sits east; the highlands rise north. The river runs from the ridge down to the water.</p>
         </div>
