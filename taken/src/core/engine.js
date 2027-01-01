@@ -20,7 +20,7 @@ const FinalShader = {
     tDiffuse: { value: null }, tDepth: { value: null }, res: { value: new THREE.Vector2() }, time: { value: 0 },
     near: { value: .05 }, far: { value: 500 }, exposure: { value: 1 }, dof: { value: 0 }, focus: { value: 2 }, aperture: { value: 1 },
     lift: { value: new THREE.Vector3(0, 0, 0) }, gain: { value: new THREE.Vector3(1, 1, 1) }, sat: { value: 1 }, contrast: { value: 1.08 },
-    vignette: { value: .32 }, grain: { value: .035 }, ca: { value: .0012 }, fade: { value: 1 }, stress: { value: 0 }, sharpen: { value: .22 },
+    vignette: { value: .32 }, grain: { value: .035 }, ca: { value: .0005 }, fade: { value: 1 }, stress: { value: 0 }, sharpen: { value: .22 },
   },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4( position.xy, 0., 1. ); }',
   fragmentShader: /* glsl */`

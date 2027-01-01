@@ -78,7 +78,7 @@ export class Character {
     else if (p.kind === 'brows' || p.kind === 'lashes') list = [faceBit(p)]; else if (p.kind === 'teeth' || p.kind === 'tongue') list = [inner(p)]; else list = [clothMat(p, m)];
     list.forEach((mat, i) => { const s = new THREE.SkinnedMesh(p.geometry, mat); s.bind(this.skeleton, new THREE.Matrix4()); s.frustumCulled = false; s.castShadow = i === 0 && !['brows', 'lashes', 'teeth', 'tongue', 'eyes'].includes(p.kind); s.receiveShadow = p.kind !== 'eyes'; s.userData.kind = p.kind; s.userData.morphs = p.morphs; if (mat.transparent) s.renderOrder = 3 + i; this.meshes.push(s); this.body.add(s); });
   }
-  setDetail(near) { for (const m of this.meshes) if (['brows', 'lashes', 'teeth', 'tongue'].includes(m.userData.kind) || m.material.transparent) m.visible = near; this.near = near; }
+  setDetail(near) { for (const m of this.meshes) if (['brows', 'lashes', 'teeth', 'tongue'].includes(m.userData.kind) || m.material.transparent) m.visible = near && !m.userData.off; this.near = near; }
   get pos() { return this.root.position; }
   get yaw() { return this.root.rotation.y; } set yaw(v) { this.root.rotation.y = v; }
   headPos(t = V()) { return this.b.head.getWorldPosition(t).add(_v.set(0, .07, 0)); }
@@ -123,6 +123,15 @@ export class Character {
     for (const s of mode === 'cuffed' ? ['l'] : ['l', 'r']) { const t = new THREE.Mesh(geo, mat); t.castShadow = true; const off = this.J[this.h.bones.indexOf('hand_' + s)].clone().sub(this.J[this.h.bones.indexOf('lowerarm_' + s)]); t.position.copy(off).multiplyScalar(.93); t.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), off.clone().normalize()); this.b['lowerarm_' + s].add(t); this.props.push(t); }
   }
 
+  /** A knitted face covering, made by growing a shell over the head and cutting eye and mouth openings. */
+  setMask(on) {
+    if (!on) { this.mask?.removeFromParent(); this.mask = null; for (const m of this.meshes) if (['hair', 'brows'].includes(m.userData.kind)) m.userData.off = false; return; } if (this.mask) return; const skin = this.meshes.find(m => m.userData.kind === 'skin'), j = n => this.J[this.h.bones.indexOf(n)], e = j('eye_l'), hd = j('head');
+    const mat = new THREE.MeshStandardMaterial({ color: '#17191c', roughness: .95 }); mat.onBeforeCompile = s => { s.uniforms.uE = { value: new THREE.Vector4(e.y, e.z, hd.y, e.x) }; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vR;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvR = position; transformed += normalize(objectNormal) * .0065;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vR; uniform vec4 uE;').replace('#include <map_fragment>', `#include <map_fragment>
+      if (vR.y < uE.z - .055 || abs(vR.x) > .13) discard; float ex = (abs(vR.x) - uE.w) / .027, ey = (vR.y - uE.x) / .0165; if (vR.z > uE.y - .04 && ex * ex + ey * ey < 1.) discard; float mx = vR.x / .027, my = (vR.y - uE.x + .068) / .011; if (vR.z > uE.y - .02 && mx * mx + my * my < 1.) discard;
+      float kn = sin(vR.y * 1900.) * .5 + .5, kx = sin(atan(vR.x, vR.z) * 260. + floor(vR.y * 302.) * 3.14) * .5 + .5; diffuseColor.rgb *= .62 + .5 * kn * kx;`); }; mat.customProgramCacheKey = () => 'mask';
+    const m = new THREE.SkinnedMesh(skin.geometry, mat); m.bind(this.skeleton, new THREE.Matrix4()); m.morphTargetInfluences = skin.morphTargetInfluences; m.morphTargetDictionary = skin.morphTargetDictionary; m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true; this.mask = m; this.body.add(m); for (const q of this.meshes) if (['hair', 'brows'].includes(q.userData.kind)) { q.userData.off = true; q.visible = false; }
+  }
+
   /* ---- frame update ---- */
   update(dt, cam) {
     this.t += dt; const N = this.bones.length, h = this.hip, P = this.pose;
@@ -161,7 +170,7 @@ export class Character {
     if (H.mode === 'cuffed' && H.anchor) this.solveArm('l', _v3.copy(H.anchor), w, P(.5, -.2, .2));
   }
   face(dt) {
-    const M = this.morph, G = {}; const E = EMOTIONS[this.emotion] || {}; for (const k in E) G[k] = E[k] * this.emoW;
+    const M = this.morph, G = {}; const E = EMOTIONS[this.emotion] || {}; for (const k in E) G[k] = Math.min(1, E[k] * this.emoW * 1.35);
     this.blinkT -= dt * (1 + this.stress); if (this.blinkT <= 0) { this.blink = 1; this.blinkT = 1.6 + Math.random() * 4; } this.blink = Math.max(0, this.blink - dt * 7); const bl = this.blink > .5 ? (1 - this.blink) * 2 : this.blink * 2;
     const S = this.speech; if (S) { S.t += dt; if (S.t >= S.dur) this.speech = null; else { const x = S.t / S.dur * S.s.length, v = VIS[S.s[Math.floor(x)]] || {}, w = VIS[S.s[Math.floor(x) + 1]] || {}, f = x % 1; for (const k of ['jawOpen', 'wide', 'funnel', 'pucker', 'press', 'part', 'sneer']) { const a = lerp(v[k] || 0, w[k] || 0, f); G[k] = Math.max((G[k] || 0) * .5, a * S.amp); } } }
     for (const k in M) { const g = G[k] || 0, sp = S && ['jawOpen', 'wide', 'funnel', 'pucker', 'press', 'part'].includes(k) ? 20 : 6; M[k] = damp(M[k], g, sp, dt); }

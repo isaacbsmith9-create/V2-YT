@@ -24,7 +24,7 @@ export function station(L, { time = 'night' } = {}) {
   for (const [x, z, pc] of [[-9.4, -5.6, 'cad'], [-5.4, -5.6, 'doc'], [-9.4, -1.2, 'sheet'], [-5.4, -1.2, 'cad'], [-1.2, -5.6, 'doc']]) { F.desk(L, x, z - .42, Math.PI, { pc, two: L.rng.chance(.5) ? 'cad' : null }); F.desk(L, x, z + .42, 0, { pc: L.rng.pick(['doc', 'cad', 'sheet']), papers: 1 }); F.officeChair(L, x + .1, z - 1.35, .3); F.officeChair(L, x - .1, z + 1.35, Math.PI + .25); L.at(x, 0, z).box(surf('cloth2', { tint: '#5d6b78', size: .5 }), 1.5, .45, .04, 0, .74, 0); }
   L.spots.desk = { x: -5.5, z: .25, yaw: Math.PI, sit: true };
   for (let i = 0; i < 4; i++) F.cabinet(L, 1.1 + i * .48, -7.6, 0, 4, i % 2 ? '#6b7276' : '#767d80');
-  F.shelf(L, 3.72, -6.6, -H, { w: 1.3, d: .34, fill: 'files' }); L.prop('plant.floor-tall', 3.4, 2.4, .5); L.prop('plant.floor-02', -11.4, 2.5); L.prop('sofa.two-seat', -11.3, .6, H, { s: 1 }); L.prop('table.side-low', -11.4, -1); F.clock(L, -2.3, 2.5, 2.92, Math.PI);
+  F.shelf(L, 3.72, -6.6, -H, { w: 1.3, d: .34, fill: 'files' }); L.prop('plant.floor-tall', 3.4, .9, .5); L.prop('plant.floor-02', -11.4, 2.5); L.prop('sofa.two-seat', -11.3, .6, H, { s: 1 }); L.prop('table.side-low', -11.4, -1); F.clock(L, -2.3, 2.5, 2.92, Math.PI);
   F.sign(L, 0, 2.45, 2.92, Math.PI, 'MAJOR CASES UNIT', { w: 2.2, h: .24, bg: '#1b2733' });
   { const b = L.at(-2.6, 0, 2.55, Math.PI); b.box(MAT.WH(), 1.6, .9, .5, 0, 0, 0); b.box(surf('marble', { size: 1 }), 1.64, .03, .54, 0, .9, 0); b.box(MAT.BK(), .26, .34, .3, -.45, .93, 0); b.cyl(plain('#2a1a10', { rough: .1 }), .07, .14, -.45, .95, .05); for (let i = 0; i < 4; i++) F.mug(b, .1 + i * .12, .93, (i % 2) * .08, ['#d8d2c4', '#3e5a70', '#8a3a2e', '#d8d2c4'][i]); b.solid(1.64, .54, .95); }
   // --- lobby
