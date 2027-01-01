@@ -169,7 +169,7 @@ export function Crafting() {
               </div>
             );
           })}
-          <p className="sub">Choose a structure, then left-click where it should stand. Dry, sheltered ground away from the shore makes the best camp.</p>
+          <p className="sub">Choose a structure, then left-click or press Enter where it should stand. Dry, sheltered ground away from the shore makes the best camp.</p>
         </div>
       )}
     </Panel>
@@ -399,10 +399,11 @@ export function MapPanel() {
   };
   return (
     <Panel title="Map" wide onClose={() => closeTo('playing')}
-      footer={<span className="sub">Click to drop a marker, scroll to zoom. Explored ground is revealed as you walk. {hover}</span>}>
+      footer={<span className="sub">Click to drop a marker, or press N in the world to mark where you stand. Explored ground is revealed as you walk. {hover}</span>}>
       <div className="map-wrap">
         <canvas ref={canvasRef} width={SIZE} height={SIZE} className="map" onClick={onClick} onMouseMove={onMove} onWheel={(e) => setZoom((z) => Math.max(1, Math.min(6, z * (e.deltaY < 0 ? 1.2 : 1 / 1.2))))} />
         <div className="map-legend">
+          <div className="btn-row"><Button onClick={() => setZoom((z) => Math.min(6, z * 1.4))}>Zoom in</Button><Button onClick={() => setZoom((z) => Math.max(1, z / 1.4))}>Zoom out</Button></div>
           <p><span className="dot dot-poi" /> Discovered place</p>
           <p><span className="dot dot-camp" /> Camp structure</p>
           <p><span className="dot dot-marker" /> Your marker</p>

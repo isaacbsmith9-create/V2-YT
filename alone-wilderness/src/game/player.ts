@@ -27,6 +27,7 @@ export const P = {
 
 export const keys: Record<string, boolean> = {};
 const mouse = { dx: 0, dy: 0 };
+let turning = 0;
 
 export function resetPlayer(x: number, z: number, yaw = 0) {
   P.x = x; P.z = z; P.yaw = yaw; P.pitch = -0.05;
@@ -58,6 +59,12 @@ export function updatePlayer(dt: number, active: boolean): PlayerEvents {
   const sens = s.settings.sensitivity * 0.0022 * (1 - P.draw * 0.35);
   const inv = s.settings.invertY ? -1 : 1;
   if (active && look.free && look.over && !document.pointerLockElement) { mouse.dx += look.ex * dt * 1100; mouse.dy += look.ey * dt * 600; }
+  // Arrow keys look round: a tap nudges the aim, holding speeds up to a full turn
+  const ax = (keys['ArrowRight'] ? 1 : 0) - (keys['ArrowLeft'] ? 1 : 0), ay = (keys['ArrowDown'] ? 1 : 0) - (keys['ArrowUp'] ? 1 : 0);
+  if (active && (ax || ay)) {
+    turning = Math.min(1, turning + dt * 2.6); const rate = dt * (0.55 + 1.75 * turning * turning) * s.settings.sensitivity * (1 - P.draw * 0.5);
+    P.yaw -= ax * rate; P.pitch = clamp(P.pitch - ay * rate * 0.62 * inv, -1.45, 1.45);
+  } else turning = 0;
   if (active) {
     P.yaw -= mouse.dx * sens;
     P.pitch = clamp(P.pitch - mouse.dy * sens * inv, -1.45, 1.45);
@@ -65,9 +72,9 @@ export function updatePlayer(dt: number, active: boolean): PlayerEvents {
   mouse.dx = 0; mouse.dy = 0;
   if (!active) return ev;
 
-  let f = (keys['KeyW'] || keys['ArrowUp'] ? 1 : 0) - (keys['KeyS'] || keys['ArrowDown'] ? 1 : 0);
-  let strafe = (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0) - (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0);
-  P.crouch = !!keys['ControlLeft'] || !!keys['ControlRight'];
+  let f = (keys['KeyW'] ? 1 : 0) - (keys['KeyS'] ? 1 : 0);
+  let strafe = (keys['KeyD'] ? 1 : 0) - (keys['KeyA'] ? 1 : 0);
+  P.crouch = !!keys['ControlLeft'] || !!keys['ControlRight'] || !!keys['KeyZ'];
   const wantSprint = !!keys['ShiftLeft'] || !!keys['ShiftRight'];
   const len = Math.hypot(f, strafe) || 1;
   f /= len; strafe /= len;

@@ -186,3 +186,9 @@ h3 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.1em; color: v
 .menu-wrap .menu-nav .btn { text-align: left; }
 .menu-wrap .settings { min-width: 0; }
 .title-main { font-size: 40px; white-space: nowrap; }
+
+/* Keyboard focus */
+button:focus-visible, input:focus-visible, summary:focus-visible, textarea:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+.keys { margin: 0 0 12px; } .keys div { display: grid; grid-template-columns: 120px 1fr; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.keys dt { color: var(--bone); font-weight: 600; white-space: pre; } .keys dd { margin: 0; color: #d7d2c2; }
+.mode-keys .scene canvas { cursor: none; }

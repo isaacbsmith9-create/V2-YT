@@ -59,7 +59,7 @@ export function SettingsView({ onBack }: { onBack: () => void }) {
         <label>Master volume <input type="range" min={0} max={1} step={0.05} value={s.master} onChange={(e) => set({ master: +e.target.value })} /></label>
         <label>Ambience <input type="range" min={0} max={1} step={0.05} value={s.ambience} onChange={(e) => set({ ambience: +e.target.value })} /></label>
         <label>Effects <input type="range" min={0} max={1} step={0.05} value={s.sfx} onChange={(e) => set({ sfx: +e.target.value })} /></label>
-        <label>Mouse sensitivity <input type="range" min={0.3} max={2.5} step={0.05} value={s.sensitivity} onChange={(e) => set({ sensitivity: +e.target.value })} /></label>
+        <label>Look sensitivity <input type="range" min={0.3} max={2.5} step={0.05} value={s.sensitivity} onChange={(e) => set({ sensitivity: +e.target.value })} /></label>
         <label>Field of view <input type="range" min={55} max={90} step={1} value={s.fov} onChange={(e) => set({ fov: +e.target.value })} /> <span className="sub">{s.fov}°</span></label>
         <div className="radio-row">
           <span className="gfx-name">Graphics</span>
@@ -78,12 +78,23 @@ export function SettingsView({ onBack }: { onBack: () => void }) {
           <label>Resolution <input type="range" min={0.5} max={1} step={0.05} value={s.scale} onChange={(e) => set({ scale: +e.target.value })} /> <span className="sub">{Math.round(s.scale * 100)}%</span></label>
         </details>
         <label>Head movement <input type="range" min={0} max={1} step={0.1} value={s.motion} onChange={(e) => set({ motion: +e.target.value })} /> <span className="sub">{s.motion === 0 ? 'Off' : `${Math.round(s.motion * 100)}%`}</span></label>
-        <label className="check"><input type="checkbox" checked={s.invertY} onChange={(e) => set({ invertY: e.target.checked })} /> Invert mouse Y</label>
+        <label className="check"><input type="checkbox" checked={s.invertY} onChange={(e) => set({ invertY: e.target.checked })} /> Invert up and down</label>
         <label className="check"><input type="checkbox" checked={s.tips} onChange={(e) => set({ tips: e.target.checked })} /> Show first-day guidance</label>
         <label className="check"><input type="checkbox" checked={s.adaptive} onChange={(e) => set({ adaptive: e.target.checked })} /> Lower resolution automatically when the frame rate drops</label>
         <label className="check"><input type="checkbox" checked={s.showFps} onChange={(e) => set({ showFps: e.target.checked })} /> Show FPS counter</label>
         <p className="sub">A preset sets everything at once. Changing one rebuilds part of the forest, so the picture may pause for a moment.</p>
       </div>
+    </Panel>
+  );
+}
+
+const KEYS: [string, string][] = [['W A S D', 'Walk'], ['Arrow keys', 'Look around. Tap to nudge, hold to turn faster'], ['Enter', 'Strike, chop, build. Hold to draw the bow'], ['V', 'Throw the spear, or cancel building'], ['E', 'Use what you are looking at'], ['Q', 'Change what you hold'], ['Shift', 'Run'], ['Z or Ctrl', 'Crouch'], ['Space', 'Jump'], ['I  C  M  J  H', 'Pack, Craft, Map, Journal, Health'], ['G  T  B', 'Eat, drink, bandage'], ['R  F  N', 'Rest, flashlight, map marker'], ['Esc', 'Pause or close']];
+export function Controls({ onBack }: { onBack: () => void }) {
+  useEscape(onBack);
+  return (
+    <Panel title="Controls" onClose={onBack}>
+      <dl className="keys">{KEYS.map(([k, t]) => <div key={k}><dt>{k}</dt><dd>{t}</dd></div>)}</dl>
+      <p className="sub">No mouse needed. With a mouse or trackpad, click the scene to look by moving it; left-click is Enter and right-click is V. In menus, the arrow keys move between buttons and scroll, and Enter presses.</p>
     </Panel>
   );
 }
@@ -103,7 +114,7 @@ export function Credits({ onBack }: { onBack: () => void }) {
 }
 
 export function MainMenu() {
-  const [view, setView] = useState<'home' | 'load' | 'settings' | 'credits'>('home');
+  const [view, setView] = useState<'home' | 'load' | 'settings' | 'controls' | 'credits'>('home');
   const [slots, setSlots] = useState<SlotInfo[]>([]);
   const [msg, setMsg] = useState('');
   useEffect(() => { void listSaves(SAVE_KEYS).then(setSlots).catch(() => setSlots([])); }, [view]);
@@ -127,6 +138,7 @@ export function MainMenu() {
   };
 
   if (view === 'settings') return <div className="menu-wrap"><SettingsView onBack={() => setView('home')} /></div>;
+  if (view === 'controls') return <div className="menu-wrap"><Controls onBack={() => setView('home')} /></div>;
   if (view === 'credits') return <div className="menu-wrap"><Credits onBack={() => setView('home')} /></div>;
   return (
     <div className="menu-wrap">
@@ -142,6 +154,7 @@ export function MainMenu() {
             <Button onClick={newGame}>{sure ? 'Start Over' : 'New Game'}</Button>
             <Button onClick={() => setView('load')}>Load Game</Button>
             <Button onClick={() => setView('settings')}>Settings</Button>
+            <Button onClick={() => setView('controls')}>Controls</Button>
             <Button variant="ghost" onClick={() => setView('credits')}>Credits</Button>
           </nav>
         )}
@@ -163,7 +176,7 @@ export function MainMenu() {
           </div>
         )}
         {msg && <p className="menu-msg">{msg}</p>}
-        <p className="menu-foot">Click to capture the mouse in game. Esc pauses. Saves live in this browser's storage.</p>
+        <p className="menu-foot">Plays with a keyboard alone or with a mouse or trackpad. Saves live in this browser's storage.</p>
       </div>
     </div>
   );
@@ -208,12 +221,13 @@ export function Intro() {
 }
 
 export function PauseMenu() {
-  const [view, setView] = useState<'main' | 'save' | 'load' | 'settings'>('main');
+  const [view, setView] = useState<'main' | 'save' | 'load' | 'settings' | 'controls'>('main');
   const [slots, setSlots] = useState<SlotInfo[]>([]);
   const [msg, setMsg] = useState('');
   useEffect(() => { if (view === 'save' || view === 'load') void listSaves(SAVE_KEYS).then(setSlots); }, [view]);
   useEscape(view === 'save' || view === 'load' ? () => setView('main') : null);
   if (view === 'settings') return <div className="pause-wrap"><SettingsView onBack={() => setView('main')} /></div>;
+  if (view === 'controls') return <div className="pause-wrap"><Controls onBack={() => setView('main')} /></div>;
   const resume = () => {
     setScreen('playing');
     lockPointer();
@@ -228,6 +242,7 @@ export function PauseMenu() {
             <Button onClick={() => setView('save')}>Save Game</Button>
             <Button onClick={() => setView('load')}>Load Game</Button>
             <Button onClick={() => setView('settings')}>Settings</Button>
+            <Button onClick={() => setView('controls')}>Controls</Button>
             <Button variant="danger" onClick={() => { audio.hush(); useGame.setState({ inGame: false, screen: 'menu' }); }}>Quit to Menu</Button>
           </nav>
         )}

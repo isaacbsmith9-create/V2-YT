@@ -10,6 +10,7 @@ import { MainMenu, PauseMenu, Intro, DeathScreen, Ending, loadSettings, applySet
 import { P, canLook, keys, look, onMouseMove } from './game/player';
 import { lockPointer, watchPointer } from './game/pointer';
 import { carryOver } from './game/host';
+import { moveFocus, primary, primaryUp, secondary, setMode, useMode } from './game/input';
 import { sim, startRest, tick, fastForward, lightning } from './game/sim';
 import * as A from './game/actions';
 import * as W from './game/world';
@@ -107,6 +108,7 @@ function closePanel() {
 export default function App() {
   const screen = useGame((s) => s.screen);
   const inGame = useGame((s) => s.inGame);
+  const mode = useMode();
 
   useEffect(() => {
     if (new URLSearchParams(location.search).has('debug')) {
@@ -117,13 +119,14 @@ export default function App() {
     const unwatch = watchPointer();
     const down = (e: KeyboardEvent) => {
       const s = useGame.getState();
+      if (s.screen !== 'playing' && moveFocus(e.code)) { e.preventDefault(); return; }
       if (!s.inGame) return;
       const el = e.target as HTMLElement;
       if (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && (el as HTMLInputElement).type === 'text')) {
         if (e.code === 'Escape') el.blur();
         return; // typing in the journal is not playing the game
       }
-      if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code) && s.screen === 'playing') e.preventDefault();
+      if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', 'NumpadEnter'].includes(e.code) && s.screen === 'playing') e.preventDefault();
       if (PANEL_SCREENS.includes(s.screen)) {
         if (e.repeat) return;
         if (e.code === 'Escape' || PANELS[e.code] === s.screen) { e.preventDefault(); closePanel(); }
@@ -133,12 +136,15 @@ export default function App() {
       if (s.screen === 'paused') { if (e.code === 'Escape' && !e.repeat) { setScreen('playing'); lockPointer(); } return; }
       if (s.screen !== 'playing' || s.sleeping) return;
       keys[e.code] = true;
+      if (e.code.startsWith('Arrow')) setMode('keys');
       if (e.repeat) return;
       const panel = PANELS[e.code];
       if (panel) { openPanel(panel); return; }
       switch (e.code) {
         case 'Space': P.jump = true; break;
         case 'KeyE': interact(); break;
+        case 'Enter': case 'NumpadEnter': primary(); break;
+        case 'KeyV': secondary(); break;
         case 'KeyR': startRest(); break;
         case 'KeyF': toggleFlashlight(); break;
         case 'KeyQ': P.drawing = false; cycleHeld(); break;
@@ -154,7 +160,8 @@ export default function App() {
         default: break;
       }
     };
-    const up = (e: KeyboardEvent) => { keys[e.code] = false; };
+    const up = (e: KeyboardEvent) => { keys[e.code] = false; if (e.code === 'Enter' || e.code === 'NumpadEnter') primaryUp(); };
+    const kind = () => setMode('mouse');
     const mm = (e: MouseEvent) => onMouseMove(e);
     const lockChange = () => {
       const s = useGame.getState();
@@ -173,6 +180,7 @@ export default function App() {
     window.addEventListener('mousemove', mm);
     document.addEventListener('pointerlockchange', lockChange);
     window.addEventListener('blur', blur);
+    window.addEventListener('pointerdown', kind, true);
     window.addEventListener('pointerdown', wake);
     window.addEventListener('keydown', wake);
     window.addEventListener('mouseup', mouseUp);
@@ -183,6 +191,7 @@ export default function App() {
       window.removeEventListener('mousemove', mm);
       document.removeEventListener('pointerlockchange', lockChange);
       window.removeEventListener('blur', blur);
+      window.removeEventListener('pointerdown', kind, true);
       window.removeEventListener('pointerdown', wake);
       window.removeEventListener('keydown', wake);
       window.removeEventListener('mouseup', mouseUp);
@@ -190,10 +199,10 @@ export default function App() {
   }, []);
 
   return (
-    <div className="app">
+    <div className={`app mode-${mode}`}>
       <GameScene />
       {inGame && screen === 'playing' && <HUD />}
-      {screen === 'playing' && <PointerHint />}
+      {screen === 'playing' && mode === 'mouse' && <PointerHint />}
       {!inGame && <MainMenu />}
       {screen === 'intro' && <Intro />}
       {screen === 'paused' && <PauseMenu />}
@@ -218,5 +227,5 @@ function PointerHint() {
   const [tip, setTip] = useState(true);
   useEffect(() => { if (!free) return; const t = setTimeout(() => setTip(false), 9000); return () => clearTimeout(t); }, [free]);
   if (!locked && free) return tip ? <div className="capture-hint">Move the mouse to look · hold it near an edge to keep turning</div> : null;
-  return locked ? null : <div className="capture-hint">Click to look around · Esc to pause</div>;
+  return locked ? null : <div className="capture-hint">Click to look with a mouse or trackpad · or use the arrow keys · Esc to pause</div>;
 }

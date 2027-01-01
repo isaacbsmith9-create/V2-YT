@@ -95,8 +95,8 @@ def({ id: 'plantain', name: 'Plantain Leaves', cat: 'medicine', kg: 0.02, stack:
 // Tools and equipment
 def({ id: 'knife', name: 'Knife', cat: 'tool', kg: 0.2, stack: 1, desc: 'Fixed-blade knife. Needed for butchering and crafting.', durability: 90, tool: { power: 12, kind: 'blade' } });
 def({ id: 'hatchet', name: 'Hatchet', cat: 'tool', kg: 1.1, stack: 1, desc: 'Chops trees for firewood and timber.', durability: 120, tool: { power: 1, kind: 'axe' } });
-def({ id: 'spear', name: 'Sharpened Spear', cat: 'tool', kg: 1.4, stack: 1, desc: 'Left-click to thrust, right-click to throw. Wolves give a raised spear room.', durability: 70, tool: { power: 34, kind: 'spear' } });
-def({ id: 'bow', name: 'Hunting Bow', cat: 'tool', kg: 0.8, stack: 1, desc: 'Hold left-click to draw, release to loose. Needs arrows.', durability: 80, tool: { power: 34, kind: 'bow' } });
+def({ id: 'spear', name: 'Sharpened Spear', cat: 'tool', kg: 1.4, stack: 1, desc: 'Left-click or Enter to thrust, right-click or V to throw. Wolves give a raised spear room.', durability: 70, tool: { power: 34, kind: 'spear' } });
+def({ id: 'bow', name: 'Hunting Bow', cat: 'tool', kg: 0.8, stack: 1, desc: 'Hold left-click or Enter to draw, release to loose. Needs arrows.', durability: 80, tool: { power: 34, kind: 'bow' } });
 def({ id: 'pack_frame', name: 'Pack Frame', cat: 'tool', kg: 1.0, stack: 1, desc: 'Lashed frame for the backpack. Carry it to gain 8 slots and 10 kg.' });
 def({ id: 'fishing_rod', name: 'Fishing Rod', cat: 'tool', kg: 0.3, stack: 1, desc: 'Improvised line and hook. Cast from the shore with E.', durability: 60, tool: { power: 0, kind: 'rod' } });
 def({ id: 'striker', name: 'Flint and Steel', cat: 'tool', kg: 0.05, stack: 1, desc: 'Sparks fire with skill. Needs tinder and kindling.', durability: 200, tool: { power: 0, kind: 'striker' } });

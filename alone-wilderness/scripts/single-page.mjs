@@ -7,7 +7,7 @@ const read = (ext) => files.filter((f) => f.endsWith(ext)).map((f) => readFileSy
 const js = read('.js'), css = read('.css').join('\n');
 if (js.length !== 1) throw new Error(`Expected one script in ${dir}, found ${js.length}`);
 const safe = js[0].replace(/<\/(script)/gi, '<\\/$1').replace(/<!--/g, '<\\!--');
-const about = 'A first-person wilderness survival game for a desktop browser with mouse and keyboard. Explore six regions of mountain forest, lake and river, gather, craft, hunt, fish and build through changing weather, day and night. Realistic 3D open world with saves kept in the browser.';
+const about = 'A first-person wilderness survival game for a laptop or desktop browser, playable with the keyboard alone or with a mouse or trackpad. Explore six regions of mountain forest, lake and river, gather, craft, hunt, fish and build through changing weather, day and night. Realistic 3D open world with saves kept in the browser.';
 const html = readFileSync('dist/index.html', 'utf8')
   .replace(/<script type="module"[^>]*><\/script>\s*/, '')
   .replace(/<link rel="stylesheet"[^>]*>/, () => `<style>${css}</style>`)

@@ -19,14 +19,16 @@ Production build: `npm run build`, then `npm run preview` (http://localhost:4173
 | Key | Action | Key | Action |
 | --- | --- | --- | --- |
 | W A S D | Walk | I or Tab | Backpack |
-| Shift / Ctrl / Space | Sprint / crouch / jump | C | Crafting and building |
-| Mouse | Look | M | Map (click for a marker, scroll to zoom) |
+| Shift / Ctrl or Z / Space | Sprint / crouch / jump | C | Crafting and building |
+| Arrow keys, or mouse | Look | M | Map (click for a marker, scroll to zoom) |
 | E | Interact, cook, reel in | J | Journal |
-| Left click | Use tool, draw bow (hold), build | H | Condition |
-| Right click | Throw spear, cancel building | G / T / B | Eat / drink / treat wounds |
+| Enter, or left click | Use tool, draw bow (hold), build | H | Condition |
+| V, or right click | Throw spear, cancel building | G / T / B | Eat / drink / treat wounds |
 | Q | Change held tool | R | Rest or sleep |
 | F | Flashlight | N | Drop a map marker |
 | Esc | Pause | | |
+
+No mouse is needed. In menus the arrow keys move between buttons and Enter presses them.
 
 ## First day
 

@@ -146,7 +146,7 @@ export function findTarget(): Target | null {
         if (d < bd && inFront(t.x, t.z, 0.75)) { bd = d; best = t; }
       }
     }
-    if (best) return { kind: 'tree', label: 'Chop tree (Left click)', tree: best };
+    if (best) return { kind: 'tree', label: 'Chop tree (Click or Enter)', tree: best };
   }
   // Pickups
   {
