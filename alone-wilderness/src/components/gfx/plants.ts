@@ -132,10 +132,10 @@ export function treeLook(t: Tree): { v: number; sx: number; sy: number; tint: V3
 
 // ----- Rock and timber -----
 function boulder(seed: number, detail: number, flat: number): THREE.BufferGeometry {
-  const g = new THREE.IcosahedronGeometry(1, detail), p = g.attributes.position as THREE.BufferAttribute, r = mulberry(seed), cuts = Array.from({ length: 13 }, () => ({ d: nrm([r() - 0.5, (r() - 0.5) * 1.3, r() - 0.5]), k: 0.62 + r() * 0.32 }));
+  const g = new THREE.IcosahedronGeometry(1, detail), p = g.attributes.position as THREE.BufferAttribute, r = mulberry(seed), cuts = Array.from({ length: 13 }, () => ({ d: nrm([r() - 0.5, (r() - 0.5) * 1.3, r() - 0.5]), k: 0.56 + r() * 0.36 }));
   for (let i = 0; i < p.count; i++) {
-    const v = nrm([p.getX(i), p.getY(i), p.getZ(i)]); let k = 1.06; for (const b of cuts) { const d = v[0] * b.d[0] + v[1] * b.d[1] + v[2] * b.d[2]; if (d > 0.01) { const c = b.k / d, h = Math.max(0, 0.1 - Math.abs(k - c)) / 0.1; k = Math.min(k, c) - h * h * 0.02; } }
-    k += (vnoise(v[0] * 4 + 9, v[1] * 4 + v[2] * 3 + 9, seed) - 0.5) * 0.09 + (vnoise(v[0] * 11 + 30, v[1] * 11 + v[2] * 9 + 30, seed + 1) - 0.5) * 0.035; p.setXYZ(i, v[0] * k, v[1] * k * flat, v[2] * k);
+    const v = nrm([p.getX(i), p.getY(i), p.getZ(i)]); let k = 1.06; for (const b of cuts) { const d = v[0] * b.d[0] + v[1] * b.d[1] + v[2] * b.d[2]; if (d > 0.01) { const c = b.k / d, h = Math.max(0, 0.045 - Math.abs(k - c)) / 0.045; k = Math.min(k, c) - h * h * 0.008; } }
+    k += (vnoise(v[0] * 4 + 9, v[1] * 4 + v[2] * 3 + 9, seed) - 0.5) * 0.1 - Math.pow(Math.max(0, 1 - Math.abs(vnoise(v[0] * 3.1 + 20, v[1] * 5 + v[2] * 3.3 + 20, seed + 4) * 2 - 1) * 7), 2) * 0.05 + (vnoise(v[0] * 11 + 30, v[1] * 11 + v[2] * 9 + 30, seed + 1) - 0.5) * 0.035; p.setXYZ(i, v[0] * k, v[1] * k * flat, v[2] * k);
   }
   g.deleteAttribute('uv'); g.deleteAttribute('normal'); const w = mergeVertices(g, 1e-3); w.computeVertexNormals(); return w;
 }

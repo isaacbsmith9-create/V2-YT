@@ -124,9 +124,9 @@ float skyOpen = 1.0, sunOpen = 1.0;
   directLight.color *= sh;
   #ifdef LEAFY
     float nl = dot(geometryNormal, directLight.direction);
-    float back = pow(saturate(dot(geometryViewDir, -directLight.direction)), 4.0) * 0.9 + 0.28 * saturate(-nl);
-    vec3 lit = directLight.color * (saturate(mix(nl, nl * 0.8 + 0.2, LEAFY)) + back * vec3(1.15, 1.2, 0.45) * LEAFY);
-    reflectedLight.directDiffuse += lit * BRDF_Lambert(material.diffuseColor);
+    float back = pow(saturate(dot(geometryViewDir, -directLight.direction)), 4.0) * 0.9 + 0.2 * saturate(-nl);
+    vec3 lit = directLight.color * (saturate(mix(nl, nl * 0.8 + 0.2, LEAFY)) + back * vec3(1.15, 1.1, 0.6) * LEAFY);
+    reflectedLight.directDiffuse += lit * BRDF_Lambert(mix(vec3(dot(material.diffuseColor, vec3(0.3, 0.59, 0.11))), material.diffuseColor, 0.82));
     reflectedLight.directSpecular += directLight.color * saturate(nl) * 0.012 * pow(saturate(dot(geometryNormal, normalize(directLight.direction + geometryViewDir))), 14.0) * (1.0 + uWet * 5.0);
   #else
     RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );

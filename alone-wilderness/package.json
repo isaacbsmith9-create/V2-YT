@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview --port 4173 --host",
+    "build:single": "npm run build && node scripts/single-page.mjs",
     "test": "vitest run",
     "test:e2e": "node tests/playthrough.mjs"
   },

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { WATER_Y } from '../game/constants';
 import { gfx, useGame } from '../game/store';
-import { FALLS, getChunk, getHeight, LAKE, RIVER, riverDistance, riverStones } from '../game/world';
+import { FALLS, getChunk, getHeight, LAKE, meshHeight, RIVER, riverDistance, riverStones } from '../game/world';
 import { clamp, mulberry, smoothstep } from '../game/rng';
 import { attachEnv, env, noiseTexture, once, SKY_GLSL } from './gfx/env';
 import { RIPPLE_GLSL } from './gfx/surfaces';
@@ -125,27 +125,30 @@ export function Water() {
 /** White water over the cliff at the head of the river, with its own feeder stream and spray. */
 function Falls() {
   const [stream, spray, sm, pm] = useMemo(() => {
-    const pos: number[] = [], uv: number[] = [], idx: number[] = []; let n = 0, run = 0, lx = 0, ly = 0;
-    const row = (a: number, y: number, w: number) => {
-      const c0 = -Math.sin(a * 0.11) * 2.2 * smoothstep(12, 30, a); if (n) run += Math.hypot(a - lx, y - ly); lx = a; ly = y;
+    const pos: number[] = [], uv: number[] = [], idx: number[] = []; let n = 0, run = 0, lx = 0, ly = 0, foot = 9;
+    const row = (a: number, y: number, w: number, grain = 0.16) => {
+      const c0 = -Math.sin(a * 0.11) * 2.2 * smoothstep(12, 30, a); if (n) run += Math.hypot(a - lx, y - ly) * grain; lx = a; ly = y;
       for (let i = 0; i <= 8; i++) { const c = c0 + (i / 8 - 0.5) * w, bow = -Math.pow(Math.abs(i / 4 - 1), 2) * 0.22; pos.push(FALLS.x + FALLS.dx * a - FALLS.dz * c, y + bow, FALLS.z + FALLS.dz * a + FALLS.dx * c); uv.push(i / 8, run); if (n && i) { const k = n * 9 + i; idx.push(k - 10, k - 9, k - 1, k - 9, k, k - 1); } }
       n++;
     };
-    const top = (a: number) => getHeight(FALLS.x + FALLS.dx * a - FALLS.dz * (-Math.sin(a * 0.11) * 2.2 * smoothstep(12, 30, a)), FALLS.z + FALLS.dz * a + FALLS.dx * (-Math.sin(a * 0.11) * 2.2 * smoothstep(12, 30, a)));
+    const top = (a: number) => meshHeight(FALLS.x + FALLS.dx * a - FALLS.dz * (-Math.sin(a * 0.11) * 2.2 * smoothstep(12, 30, a)), FALLS.z + FALLS.dz * a + FALLS.dx * (-Math.sin(a * 0.11) * 2.2 * smoothstep(12, 30, a)));
     for (let a = 62; a > 15; a -= 2) row(a, top(a) + 0.32, 2.6);
-    const y0 = top(14) + 0.32; for (let i = 0; i <= 14; i++) { const t = i / 14; row(13.6 - Math.sqrt(t) * 4.2, y0 - t * t * (y0 + 0.5) , 2.8 + t * 1.6); }
+    // Over the edge: an arc that always stays in front of the cliff as it is drawn, across the whole width of the sheet
+    const y0 = top(14) + 0.32, face = (y: number) => { for (let a = 0; a < 15; a += 0.25) for (let c = -2.6; c <= 2.6; c += 0.65) if (meshHeight(FALLS.x + FALLS.dx * a - FALLS.dz * c, FALLS.z + FALLS.dz * a + FALLS.dx * c) > y) return a; return 14; };
+    let front = 14; for (let i = 0; i <= 20; i++) { const t = i / 20, y = y0 - t * t * (y0 + 0.5); front = Math.min(front - 0.03, 13.6 - Math.sqrt(t) * 2.6, face(y - 0.35) - 0.4); row(front, y, 2.9 + t * 1.9, 0.055); }
+    foot = front;
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
     const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, uniforms: { uSunE: { value: lightE.sun }, uSkyE: { value: lightE.sky } },
       vertexShader: 'varying vec3 vW, vN; varying vec2 vU; void main() { vU = uv; vN = normal; vW = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }',
       fragmentShader: `varying vec3 vW, vN; varying vec2 vU; uniform vec3 uSunE, uSkyE; ${SKY_GLSL}
-        void main() { float drop = smoothstep(0.85, 0.35, abs(normalize(vN).y)), sp = mix(1.6, 5.2, drop); vec2 p = vec2(vU.x * 0.55, vU.y * mix(0.16, 0.055, drop) - uTime * sp * mix(0.16, 0.055, drop));
+        void main() { float drop = smoothstep(0.85, 0.35, abs(normalize(vN).y)); vec2 p = vec2(vU.x * 0.55, vU.y - uTime * 0.27);
           float a = texture2D(uNoise, p * vec2(2.0, 1.0)).r, b = texture2D(uNoise, p * vec2(5.0, 2.3) + 0.3).g, c = texture2D(uNoise, p * vec2(9.0, 5.0)).b; float f = a * 0.45 + b * 0.35 + c * 0.25, edge = smoothstep(0.0, 0.16, vU.x) * smoothstep(1.0, 0.84, vU.x);
           float w = smoothstep(mix(0.55, 0.3, drop), mix(0.75, 0.62, drop), f * (0.6 + 0.4 * edge)); vec3 E = uSunE * 0.55 + uSkyE; vec3 body = mix(vec3(0.012, 0.02, 0.018) * E + skyBase(vec3(0.0, 1.0, 0.0)) * 0.08, E * 0.2, w);
           gl_FragColor = vec4(applyFog(body, vW - cameraPosition), clamp(edge * mix(0.72, 1.0, w) * smoothstep(0.1, 0.35, f + w), 0.0, 1.0)); }` });
     attachEnv(m as never);
     const R = mulberry(8), sp = new Float32Array(90 * 4); for (let i = 0; i < 90; i++) { sp[i * 4] = (R() - 0.5) * 5; sp[i * 4 + 1] = R(); sp[i * 4 + 2] = R() * 6; sp[i * 4 + 3] = R(); }
     const q = new THREE.InstancedBufferGeometry(); q.index = new THREE.PlaneGeometry(1, 1).index; q.setAttribute('position', new THREE.PlaneGeometry(1, 1).attributes.position); q.setAttribute('uv', new THREE.PlaneGeometry(1, 1).attributes.uv); q.setAttribute('aS', new THREE.InstancedBufferAttribute(sp, 4)); q.instanceCount = 90;
-    const s = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, toneMapped: false, uniforms: { uSunE: { value: lightE.sun }, uSkyE: { value: lightE.sky }, uO: { value: new THREE.Vector3(FALLS.x + FALLS.dx * 9, 0.2, FALLS.z + FALLS.dz * 9) }, uD: { value: new THREE.Vector2(FALLS.dx, FALLS.dz) } },
+    const s = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, toneMapped: false, uniforms: { uSunE: { value: lightE.sun }, uSkyE: { value: lightE.sky }, uO: { value: new THREE.Vector3(FALLS.x + FALLS.dx * foot, 0.2, FALLS.z + FALLS.dz * foot) }, uD: { value: new THREE.Vector2(FALLS.dx, FALLS.dz) } },
       vertexShader: 'attribute vec4 aS; varying vec2 vU; varying float vA; varying vec3 vW; uniform float uTime; uniform vec3 uO; uniform vec2 uD; void main() { vU = uv; float t = fract(uTime * (0.16 + aS.w * 0.12) + aS.y); vec3 c = uO + vec3(-uD.y, 0.0, uD.x) * aS.x * (1.0 + t) - vec3(uD.x, 0.0, uD.y) * (t * 6.0 + aS.z * 0.4) + vec3(0.0, 0.3 + (1.0 - pow(1.0 - t, 2.0)) * (1.6 + aS.w * 2.2), 0.0); vA = smoothstep(0.0, 0.15, t) * (1.0 - t); vec4 mv = viewMatrix * vec4(c, 1.0); mv.xy += position.xy * (1.4 + t * 4.5); vW = c; gl_Position = projectionMatrix * mv; }',
       fragmentShader: `varying vec2 vU; varying float vA; varying vec3 vW; uniform vec3 uSunE, uSkyE; ${SKY_GLSL} void main() { float d = length(vU - 0.5) * 2.0, n = texture2D(uNoise, vU * 0.35 + vW.xy * 0.03).r; float a = smoothstep(1.0, 0.1, d) * smoothstep(0.25, 0.8, n) * vA * 0.28; gl_FragColor = vec4(applyFog((uSunE * 0.45 + uSkyE) * 0.17, vW - cameraPosition), a); }` });
     attachEnv(s as never);

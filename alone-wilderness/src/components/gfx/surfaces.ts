@@ -53,7 +53,7 @@ vec4 rock(vec2 u) {
   vec3 w = wor(wp, vec2(4.0, 6.0), 46.0, 1.0), w2 = wor(wp + 0.3, vec2(11.0, 15.0), 47.0, 1.0); float cr = smoothstep(0.0, 0.06, w.y - w.x), cr2 = smoothstep(0.0, 0.09, w2.y - w2.x);
   float step1 = floor(w.z * 5.0) / 5.0, h = 0.2 + b * 0.28 + step1 * 0.18 + rg * 0.14 + f * 0.1; h *= mix(0.55, 1.0, cr) * mix(0.86, 1.0, cr2);
   vec3 c = mix(vec3(0.105, 0.104, 0.1), vec3(0.25, 0.243, 0.225), b * 0.55 + f * 0.5); c *= 0.86 + 0.22 * w.z; c = mix(c, vec3(0.19, 0.155, 0.115), smoothstep(0.5, 0.78, fb(u, 6.0, 48.0)) * 0.5); c *= mix(0.45, 1.0, cr) * mix(0.72, 1.0, cr2);
-  float li = smoothstep(0.58, 0.66, fb(u, 12.0, 49.0)) * smoothstep(0.35, 0.6, fb(u, 44.0, 50.0)); c = mix(c, mix(vec3(0.25, 0.27, 0.2), vec3(0.2, 0.19, 0.07), step(0.5, w.z)), li * 0.55); return vec4(c, h); }
+  float li = smoothstep(0.58, 0.66, fb(u, 12.0, 49.0)) * smoothstep(0.35, 0.6, fb(u, 44.0, 50.0)); c = mix(c, mix(vec3(0.25, 0.27, 0.2), vec3(0.2, 0.19, 0.07), step(0.5, w.z)), li * 0.55); return vec4(c * 0.62, h); }
 vec4 bark(vec2 u) {
   vec2 wp = u + vec2((fb(u, 5.0, 51.0) - 0.5) * 0.14, (fb(u, 4.0, 52.0) - 0.5) * 0.2); vec3 w = wor(wp, vec2(9.0, 3.0), 53.0, 0.95), w2 = wor(wp + 0.21, vec2(20.0, 9.0), 54.0, 1.0); float e = w.y - w.x, e2 = w2.y - w2.x;
   float plate = smoothstep(0.02, 0.34, e), f = fb(u * vec2(1.0, 1.0), 40.0, 55.0), fib = vn(u * vec2(1.0, 0.125) , 96.0, 56.0); float h = plate * (0.55 + 0.25 * smoothstep(0.0, 0.25, e2)) + fib * 0.1 + f * 0.1;
@@ -152,7 +152,7 @@ export const terrainMaterial = once(() => {
       float surfaceAO = 1.0, puddle = 0.0, wetness = 0.0; vec3 groundN;`)
       .replace('#include <color_fragment>', `
         vec4 nz = texture2D(uNoise, vW.xz * 0.011), nf = texture2D(uNoise, vW.xz * 0.09); float eye = length(vViewPosition);
-        vec3 wn = normalize(vWN); float slope = 1.0 - wn.y, detile = smoothstep(0.38, 0.62, nz.b * 0.6 + nf.r * 0.4);
+        vec3 wn = normalize(vWN), fn = normalize(cross(dFdx(vW), dFdy(vW))); float slope = max(1.0 - wn.y, (1.0 - abs(fn.y)) * 0.9 * smoothstep(0.2, 0.4, 1.0 - abs(fn.y))), detile = smoothstep(0.38, 0.62, nz.b * 0.6 + nf.r * 0.4);
         float path = 1.0 - smoothstep(0.35, 1.5, vTrail + (nz.g - 0.5) * 2.4 + (nf.r - 0.5) * 1.1);
         float jit = (nf.g - 0.5) * 0.7 + (nz.r - 0.5) * 0.7;
         float wMoss = clamp(vMat.x + jit, 0.0, 1.0), wGrav = clamp(vMat.y + jit * vMat.y * 1.6, 0.0, 1.0), wRock = clamp(smoothstep(0.16, 0.34, slope + jit * 0.12) + vMat.z + (vMat.z > 0.02 ? jit * 1.1 : 0.0), 0.0, 1.0), wSand = clamp(vMat.w + jit * vMat.w, 0.0, 1.0);

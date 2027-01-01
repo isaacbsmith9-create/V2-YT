@@ -11,6 +11,8 @@ import { Structures, BuildGhost } from './Props';
 import { Creatures } from './Creatures';
 import { placeStructure, cancelBuild, treeChop, meleeAttack, startDraw, throwSpear } from '../game/actions';
 import { sim } from '../game/sim';
+import { canLook, look } from '../game/player';
+import { lockPointer } from '../game/pointer';
 
 export function GameScene() {
   const fov = useGame((s) => s.settings.fov);
@@ -18,11 +20,11 @@ export function GameScene() {
   const onMouseDown = (e: React.MouseEvent) => {
     const s = useGame.getState();
     if (s.screen !== 'playing' || s.sleeping) return;
-    if (e.button === 2) { if (s.buildPlan) cancelBuild(); else if (document.pointerLockElement) throwSpear(); return; }
+    if (e.button === 2) { if (s.buildPlan) cancelBuild(); else if (canLook()) throwSpear(); return; }
     if (e.button !== 0) return;
     if (!document.pointerLockElement) {
-      (e.currentTarget.querySelector('canvas') as HTMLCanvasElement | null)?.requestPointerLock?.();
-      if (!s.buildPlan) return;
+      lockPointer();
+      if (!s.buildPlan && !look.free) return;
     }
     if (s.buildPlan) { placeStructure(); return; }
     const t = sim.target;

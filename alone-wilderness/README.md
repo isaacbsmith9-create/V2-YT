@@ -68,6 +68,10 @@ Settings has four graphics presets: Low, Medium, High and Ultra. The first run p
 
 "Lower resolution automatically" is on by default. It trades sharpness for frame rate, and steps the preset down if that is not enough. Turn on the FPS counter to see what your machine does.
 
+## One-file version
+
+`npm run build:single` writes `single/index.html`, the whole game in one file that can be hosted as a single page. If the page it sits in refuses to capture the mouse, moving the cursor turns the view instead, and holding it near an edge keeps turning.
+
 ## How the picture is made
 
 Nothing is downloaded: every texture, leaf and tree is generated when the game starts.

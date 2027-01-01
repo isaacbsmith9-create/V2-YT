@@ -276,11 +276,11 @@ function poiPieces(): { pos: V3; rot: number; list: Piece[] }[] {
     const k = new Kit(AGED), y = getHeight(p.x, p.z), stones = poiSolids().filter((o) => Math.hypot(o.x - p.x, o.z - p.z) < 20);
     if (p.kind === 'cave') {
       const geos = stones.map((o) => {
-        const g = ROCKS[0]().clone().toNonIndexed(), m = new THREE.Matrix4().compose(new THREE.Vector3(o.x - p.x, o.y, o.z - p.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), o.x * 5), new THREE.Vector3(o.s, o.s * 1.25, o.s));
+        const g = ROCKS[(stones.indexOf(o) % 2) * 2]().clone().toNonIndexed(), m = new THREE.Matrix4().compose(new THREE.Vector3(o.x - p.x, o.y, o.z - p.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), o.x * 5), new THREE.Vector3(o.s, o.s * 1.25, o.s));
         g.applyMatrix4(m);
         const pa = g.attributes.position, c = new Float32Array(pa.count * 3);
         // rock facing the chamber never sees the sky: shade it into darkness
-        for (let i = 0; i < pa.count; i++) { const d = Math.hypot(pa.getX(i), (pa.getY(i) - 1.2) * 1.1, pa.getZ(i)), l = 0.06 + 0.56 * THREE.MathUtils.smoothstep(d, 2.6, 5); c[i * 3] = l; c[i * 3 + 1] = l * 0.98; c[i * 3 + 2] = l * 0.92; }
+        for (let i = 0; i < pa.count; i++) { const d = Math.hypot(pa.getX(i), (pa.getY(i) - 1.2) * 1.1, pa.getZ(i)), l = 0.05 + 0.4 * THREE.MathUtils.smoothstep(d, 2.6, 5); c[i * 3] = l; c[i * 3 + 1] = l * 0.98; c[i * 3 + 2] = l * 0.92; }
         g.setAttribute('color', new THREE.BufferAttribute(c, 3));
         return { geo: g, mat: AGED.stone };
       });

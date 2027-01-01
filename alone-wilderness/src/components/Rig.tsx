@@ -15,7 +15,7 @@ import { renderScale } from './gfx/quality';
 import { L, surfaceMaterial } from './gfx/surfaces';
 
 type Part = Parameters<typeof mergeParts>[0][number];
-const SKIN = 0xb98a69, NAIL = 0xd2a88a, SLEEVE = 0x4b5742, CUFF = 0x39432f, WOOD = 0x8a6540, STEEL = 0x8f969b;
+const SKIN = 0x8c6a56, NAIL = 0xa98572, SLEEVE = 0x4b5742, CUFF = 0x39432f, WOOD = 0x8a6540, STEEL = 0x8f969b;
 
 /** A fist closed round the local Y axis. The forearm is separate so it can always lead back to the shoulder. */
 function fist(mirror = 1): THREE.BufferGeometry {
@@ -93,7 +93,7 @@ function Hands() {
     hand: fist(1), left: fist(-1), arm: forearm(),
     poses: Object.fromEntries(Object.entries(GRIP).map(([k, v]) => [k, pose(v.r, k === 'bow' ? -1 : 1)])), draw: pose(GRIP.bow.r, 1, [0.9, -0.5, 0.12]),
     tools: Object.fromEntries(Object.entries(TOOLS).map(([k, t]) => [k, { wood: t.wood.length ? mergeParts(t.wood) : null, metal: t.metal.length ? mergeParts(t.metal) : null }])),
-    skin: handMaterial(), wood: gripMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 }), L.wood, 5, 0.5), metal: gripMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.85 }), L.rock, 6, 0.25),
+    skin: handMaterial(), wood: gripMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 }), L.wood, 5, 0.5), metal: gripMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.35 }), L.rock, 6, 0.25),
     cord: new THREE.MeshStandardMaterial({ color: '#d9cfb0', roughness: 0.9 }),
   }), []);
   useFrame((_, dt) => {

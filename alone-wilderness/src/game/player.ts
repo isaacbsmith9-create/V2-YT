@@ -36,11 +36,16 @@ export function resetPlayer(x: number, z: number, yaw = 0) {
   for (const k of Object.keys(keys)) keys[k] = false;
 }
 
+/** Some pages that embed the game refuse to capture the mouse. Then the bare cursor steers: moving it turns the view, and holding it near an edge keeps turning. */
+export const look = { free: false, over: false, ex: 0, ey: 0 };
+export const canLook = () => look.free || !!document.pointerLockElement;
+const edge = (p: number, size: number) => { const m = Math.min(140, size * 0.2), k = p < m ? p / m - 1 : p > size - m ? 1 - (size - p) / m : 0; return k * Math.abs(k); };
+
 export function onMouseMove(e: MouseEvent) {
-  if (document.pointerLockElement) {
-    mouse.dx += e.movementX;
-    mouse.dy += e.movementY;
-  }
+  if (!canLook()) return;
+  mouse.dx += e.movementX;
+  mouse.dy += e.movementY;
+  if (!document.pointerLockElement) { look.over = true; look.ex = edge(e.clientX, window.innerWidth); look.ey = edge(e.clientY, window.innerHeight); }
 }
 
 export interface PlayerEvents { footstep?: boolean; splash?: boolean; slip?: boolean; swim?: boolean }
@@ -52,6 +57,7 @@ export function updatePlayer(dt: number, active: boolean): PlayerEvents {
   P.draw = P.drawing ? Math.min(1, P.draw + dt * 1.1) : 0;
   const sens = s.settings.sensitivity * 0.0022 * (1 - P.draw * 0.35);
   const inv = s.settings.invertY ? -1 : 1;
+  if (active && look.free && look.over && !document.pointerLockElement) { mouse.dx += look.ex * dt * 1100; mouse.dy += look.ey * dt * 600; }
   if (active) {
     P.yaw -= mouse.dx * sens;
     P.pitch = clamp(P.pitch - mouse.dy * sens * inv, -1.45, 1.45);

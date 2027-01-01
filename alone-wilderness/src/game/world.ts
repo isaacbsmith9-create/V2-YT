@@ -454,7 +454,7 @@ let stones: Stone[] | null = null;
 export function riverStones(): Stone[] {
   if (stones) return stones;
   const r = mulberry(640), out: Stone[] = [];
-  const add = (x: number, z: number, s: number) => { if (Math.hypot(x - 76, z + 52) < 30 || Math.hypot(x - 58, z + 48) < 16) return; out.push({ x, z, y: Math.max(getHeight(x, z), -1.6) + s * 0.12, s, rot: r() * 6.28 }); };
+  const add = (x: number, z: number, s: number) => { if (Math.hypot(x - 76, z + 52) < 30 || Math.hypot(x - 58, z + 48) < 16) return; out.push({ x, z, y: Math.max(Math.min(...[[0, 0], [0.7, 0], [-0.7, 0], [0, 0.7], [0, -0.7]].map(([u, v]) => meshHeight(x + u * s, z + v * s))), -1.6) + s * 0.12, s, rot: r() * 6.28 }); };
   for (let i = 0; i < 46; i++) { const a = r() * 6.28, d = 5 + r() * 12; add(FALLS.x + FALLS.dx * 5 + Math.cos(a) * d, FALLS.z + FALLS.dz * 5 + Math.sin(a) * d, 0.35 + r() * r() * 1.9); }
   let run = 0;
   for (let s = 0; s < RIVER.length - 1; s++) {

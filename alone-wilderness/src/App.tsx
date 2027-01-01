@@ -7,8 +7,10 @@ import { GameScene } from './components/GameScene';
 import { HUD } from './ui/HUD';
 import { Inventory, Crafting, Condition, Journal, MapPanel } from './ui/Panels';
 import { MainMenu, PauseMenu, Intro, DeathScreen, Ending, loadSettings, applySettings } from './ui/Menus';
-import { P, keys, onMouseMove } from './game/player';
-import { sim, startRest, tick, fastForward } from './game/sim';
+import { P, canLook, keys, look, onMouseMove } from './game/player';
+import { lockPointer, watchPointer } from './game/pointer';
+import { carryOver } from './game/host';
+import { sim, startRest, tick, fastForward, lightning } from './game/sim';
 import * as A from './game/actions';
 import * as W from './game/world';
 import * as Wild from './game/wildlife';
@@ -97,11 +99,6 @@ function openPanel(screen: Screen) {
   for (const k of Object.keys(keys)) keys[k] = false;
   document.exitPointerLock?.();
 }
-export function lockPointer() {
-  const c = document.querySelector<HTMLCanvasElement>('.scene canvas');
-  // Browsers refuse a re-lock for about a second after Esc; the on-screen hint covers that case.
-  try { (c?.requestPointerLock() as unknown as Promise<void> | undefined)?.catch?.(() => undefined); } catch { /* ignore */ }
-}
 function closePanel() {
   useGame.setState({ openCache: null, screen: 'playing' });
   lockPointer();
@@ -113,9 +110,11 @@ export default function App() {
 
   useEffect(() => {
     if (new URLSearchParams(location.search).has('debug')) {
-      (window as unknown as { __aw: unknown }).__aw = { game: useGame, P, sim, actions: A, world: W, wild: Wild, projectiles, RECIPES, STRUCTURES, tick, fastForward, audio, interact, stream, frameStats };
+      (window as unknown as { __aw: unknown }).__aw = { game: useGame, P, sim, actions: A, world: W, wild: Wild, projectiles, RECIPES, STRUCTURES, tick, fastForward, audio, interact, stream, frameStats, lightning };
     }
     applySettings(loadSettings());
+    carryOver();
+    const unwatch = watchPointer();
     const down = (e: KeyboardEvent) => {
       const s = useGame.getState();
       if (!s.inGame) return;
@@ -159,7 +158,7 @@ export default function App() {
     const mm = (e: MouseEvent) => onMouseMove(e);
     const lockChange = () => {
       const s = useGame.getState();
-      if (!document.pointerLockElement && s.screen === 'playing') {
+      if (!canLook() && s.screen === 'playing') {
         // Browser released the mouse without a menu: offer the pause screen.
         P.drawing = false;
         setScreen('paused');
@@ -178,6 +177,7 @@ export default function App() {
     window.addEventListener('keydown', wake);
     window.addEventListener('mouseup', mouseUp);
     return () => {
+      unwatch();
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
       window.removeEventListener('mousemove', mm);
@@ -209,11 +209,14 @@ export default function App() {
 }
 
 function PointerHint() {
-  const [locked, setLocked] = useState(!!document.pointerLockElement);
+  const [locked, setLocked] = useState(!!document.pointerLockElement), [free, setFree] = useState(look.free);
   useEffect(() => {
-    const on = () => setLocked(!!document.pointerLockElement);
+    const on = () => { setLocked(!!document.pointerLockElement); setFree(look.free); };
     document.addEventListener('pointerlockchange', on);
     return () => document.removeEventListener('pointerlockchange', on);
   }, []);
+  const [tip, setTip] = useState(true);
+  useEffect(() => { if (!free) return; const t = setTimeout(() => setTip(false), 9000); return () => clearTimeout(t); }, [free]);
+  if (!locked && free) return tip ? <div className="capture-hint">Move the mouse to look · hold it near an edge to keep turning</div> : null;
   return locked ? null : <div className="capture-hint">Click to look around · Esc to pause</div>;
 }

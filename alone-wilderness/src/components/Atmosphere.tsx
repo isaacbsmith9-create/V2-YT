@@ -173,7 +173,7 @@ export function Atmosphere() {
     }
     if (hemi.current) {
       // Light from the sky itself, measured off the same colours the dome is painted with
-      const h = hemi.current, sky = h.color.copy(Z).lerp(H, 0.45); sky.r += G.r * 0.12; sky.g += G.g * 0.12; sky.b += G.b * 0.12;
+      const h = hemi.current, sky = h.color.copy(Z).lerp(H, 0.45); sky.r += G.r * 0.055; sky.g += G.g * 0.07; sky.b += G.b * 0.09;
       h.intensity = Math.PI * 2.3 + (1 - day) * (3.5 + light.cover * 5);
       sky.r += flash * 0.25; sky.g += flash * 0.28; sky.b += flash * 0.34;
       h.groundColor.setRGB(0.05, 0.045, 0.03).multiplyScalar(0.02 + l!.intensity * 0.16 + sky.g * 1.3);

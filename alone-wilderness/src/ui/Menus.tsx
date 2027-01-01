@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useGame, setScreen, addJournal, DEFAULT_SETTINGS } from '../game/store';
 import { gfx } from '../game/store';
 import type { GfxKey, Level, Settings } from '../game/store';
-import { lockPointer } from '../App';
+import { lockPointer } from '../game/pointer';
 import { listSaves, deleteSave, SlotInfo } from '../game/save';
 import { SAVE_KEYS, startNewGame, saveTo, loadFrom, timeStr } from '../game/actions';
 import { Button, Panel, useEscape } from './common';
