@@ -71,6 +71,10 @@ button { font: inherit; color: inherit; }
 .settings .check { flex-direction: row; align-items: center; gap: 8px; }
 .settings input[type=range] { width: 100%; accent-color: var(--moss); }
 .radio-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.gfx-name { min-width: 124px; font-size: 14px; }
+.gfx-more { border: 1px solid var(--line); border-radius: 3px; padding: 8px 12px; }
+.gfx-more summary { cursor: pointer; font-size: 13.5px; }
+.gfx-more > * + * { margin-top: 10px; }
 
 /* HUD */
 .hud { position: absolute; inset: 0; pointer-events: none; }

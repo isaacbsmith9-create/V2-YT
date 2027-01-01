@@ -64,4 +64,20 @@ Three slots and an autosave, stored in this browser's IndexedDB. Each save has a
 
 ## Performance
 
-Settings has three graphics levels. "Lower resolution automatically" is on by default and trades sharpness for frame rate. Turn on the FPS counter to see what your machine does.
+Settings has four graphics presets: Low, Medium, High and Ultra. The first run picks one from the name of your graphics chip. Under "Adjust individually" you can set shadows, view distance, vegetation, effects, water reflections and resolution on their own.
+
+"Lower resolution automatically" is on by default. It trades sharpness for frame rate, and steps the preset down if that is not enough. Turn on the FPS counter to see what your machine does.
+
+## How the picture is made
+
+Nothing is downloaded: every texture, leaf and tree is generated when the game starts.
+
+```
+src/components/gfx/env.ts        One light and air model shared by every material, the sky and the water
+src/components/gfx/surfaces.ts   Ground, rock, bark, wood and cloth textures, baked on the GPU
+src/components/gfx/foliage.ts    Leaves and needles modelled once, photographed into an atlas
+src/components/gfx/plants.ts     13 tree shapes, undergrowth, boulders, logs
+src/components/gfx/impostor.ts   Distant trees as lit cards
+src/components/Vegetation.tsx    Level of detail, culling, grass
+src/components/Post.tsx          HDR, contact shade, light shafts, bloom, film response
+```

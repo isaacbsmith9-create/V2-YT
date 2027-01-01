@@ -51,7 +51,7 @@ try {
   await page.goto(URL);
   check('title screen appears', await until(() => document.body.innerText.includes('THE WILDERNESS')));
   check('canvas is rendering', await until(() => { const c = document.querySelector('.scene canvas'); return c && c.width > 0; }));
-  await btn('Settings'); check('settings open from the menu', await page.getByText('Sensitivity', { exact: false }).count() > 0); await page.locator('.tab', { hasText: 'Performance' }).click(); await sleep(1500); await btn('Close (Esc)');
+  await btn('Settings'); check('settings open from the menu', await page.getByText('Sensitivity', { exact: false }).count() > 0); await page.locator('.tab', { hasText: 'Low' }).click(); await sleep(1500); await btn('Close (Esc)');
   await btn('Credits'); await page.keyboard.press('Escape'); await btn('Load Game'); check('load screen lists slots', (await page.locator('.save-row').count()) >= 4); await btn('Back');
   await btn('New Game'); await btn('Skip'); await btn('Begin');
   check('new game reaches play', await until(() => window.__aw.game.getState().screen === 'playing'));

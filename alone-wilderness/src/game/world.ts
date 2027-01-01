@@ -103,7 +103,8 @@ export function trailDistance(x: number, z: number): number {
 const PAD_R: Partial<Record<PoiKind, number>> = { cabin: 8, station: 9, wreck: 7, logging: 12, spring: 6, cave: 5 };
 let pads: { x: number; z: number; r: number; h: number }[] | null = null;
 
-export function getHeight(x: number, z: number): number {
+/** The land as first laid out. Plants, rocks and pickups are placed against this, so saves keep pointing at the same trees. */
+function baseHeight(x: number, z: number): number {
   let h = rawHeight(x, z);
   if (!pads) pads = POIS.filter((p) => PAD_R[p.kind]).map((p) => ({ x: p.x, z: p.z, r: PAD_R[p.kind]!, h: rawHeight(p.x, p.z) }));
   for (const p of pads) {
@@ -112,6 +113,41 @@ export function getHeight(x: number, z: number): number {
     h = lerp(h, p.h, smoothstep(out, p.r, Math.hypot(dx, dz)));
   }
   return h;
+}
+
+/** The stream that feeds the river comes over a cliff at its head. */
+export const FALLS = { x: RIVER[0][0], z: RIVER[0][1], dx: (RIVER[0][0] - RIVER[1][0]) / 83.2, dz: (RIVER[0][1] - RIVER[1][1]) / 83.2, lip: 11, h: 10 };
+/** Distance along (upstream positive) and across the falls. */
+export function fallsSpace(x: number, z: number): [number, number] {
+  const px = x - FALLS.x, pz = z - FALLS.z;
+  return [px * FALLS.dx + pz * FALLS.dz, px * -FALLS.dz + pz * FALLS.dx];
+}
+
+/** Crags, cliff bands and ravines laid over the base land, kept clear of trails, landmarks, water and the start. */
+function relief(x: number, z: number): number {
+  let out = 0;
+  const [a, c] = fallsSpace(x, z);
+  if (a > -6 && a < 110 && Math.abs(c) < 80) {
+    const face = smoothstep(7 + Math.sin(c * 0.4) * 1.5 + Math.abs(c) * 0.06, 12.5 + Math.sin(c * 0.4) * 1.5 + Math.abs(c) * 0.06, a);
+    out += FALLS.h * face * smoothstep(74, 24, Math.abs(c)) * smoothstep(105, 40, a) - 1.3 * smoothstep(3.4, 1.2, Math.abs(c + Math.sin(a * 0.11) * 2.2 * smoothstep(12, 30, a))) * smoothstep(8, 13, a) * smoothstep(70, 45, a);
+  }
+  const hi = smoothstep(-350, -470, z), far = Math.max(smoothstep(620, 760, Math.hypot(x, z)), smoothstep(450, 540, x), smoothstep(450, 540, z)) * (1 - hi);
+  const wild = smoothstep(70, 150, Math.hypot(x + 18, z + 10));
+  if (wild <= 0) return out;
+  let clear = smoothstep(3, 11.5, trailDistance(x, z));
+  if (clear > 0) for (const p of POIS) { const dx = x - p.x, dz = z - p.z; if (Math.abs(dx) < 46 && Math.abs(dz) < 46) clear *= smoothstep(20, 46, Math.hypot(dx, dz)); }
+  const dl = Math.hypot(x - LAKE.x, z - LAKE.z), rd = dl > LAKE.r + 230 || dl < LAKE.r ? riverDistance(x, z) : 1e9;
+  clear *= wild * smoothstep(LAKE.r + 60, LAKE.r + 120, dl) * smoothstep(40, 90, Math.min(rd, riverDistance(x, z)));
+  if (clear <= 0) return out;
+  const band = fbm(x * 0.014, z * 0.014, S + 61, 3), step = smoothstep(0.06, 0.125, band) + smoothstep(0.24, 0.3, band) * 0.8;
+  const ridge = Math.pow(clamp(1 - Math.abs(fbm(x * 0.0085, z * 0.0085, S + 67, 3)) * 2.4, 0, 1), 2.2);
+  const gully = Math.pow(clamp(1 - Math.abs(fbm(x * 0.01, z * 0.01, S + 71, 3)) * 5, 0, 1), 1.6);
+  return out + clear * (step * (3.1 + hi * 5.2 + far * 3.4) + ridge * (hi * 17 + far * 7) - gully * (1.2 + far * 5 + hi * 3));
+}
+
+export function getHeight(x: number, z: number): number {
+  const b = baseHeight(x, z), r = relief(x, z);
+  return r === 0 ? b : b > 0 ? Math.max(b + r, Math.min(b, 1.2)) : b + r;
 }
 
 function rawHeight(x: number, z: number): number {
@@ -149,11 +185,13 @@ export type TreeKind = 0 | 1 | 2 | 3 | 4; // 0 spruce, 1 fir, 2 pine, 3 broadlea
 const TREE_R = [0.3, 0.24, 0.3, 0.22, 0.24]; // trunk radius at unit scale
 export interface Tree { id: string; x: number; y: number; z: number; kind: TreeKind; s: number; rot: number; r: number }
 export interface Rock { x: number; y: number; z: number; s: number; rot: number; r: number; tint: number }
+/** A fallen trunk. `age` runs from freshly down to sunken and mossed over. */
+export interface Log { x: number; y: number; z: number; rot: number; len: number; r: number; tilt: number; kind: 0 | 1; age: number }
 export interface Tuft { x: number; y: number; z: number; s: number; rot: number; kind: 0 | 1 | 2 }
 export interface Pickup { id: string; type: string; x: number; y: number; z: number }
 export interface Chunk {
   key: string; cx: number; cz: number; heights: Float32Array;
-  trees: Tree[]; rocks: Rock[]; tufts: Tuft[]; pickups: Pickup[];
+  trees: Tree[]; rocks: Rock[]; tufts: Tuft[]; pickups: Pickup[]; logs: Log[];
 }
 
 const cache = new Map<string, Chunk>();
@@ -219,15 +257,18 @@ function buildChunk(cx: number, cz: number): Chunk {
 
   const slopeAt = (x: number, z: number) => {
     const e = 1.5;
-    const dx = (getHeight(x + e, z) - getHeight(x - e, z)) / (2 * e);
-    const dz = (getHeight(x, z + e) - getHeight(x, z - e)) / (2 * e);
+    const dx = (baseHeight(x + e, z) - baseHeight(x - e, z)) / (2 * e);
+    const dz = (baseHeight(x, z + e) - baseHeight(x, z - e)) / (2 * e);
     return Math.hypot(dx, dz);
   };
+  /** Steepness of the finished ground; only used to thin what has already been placed. */
+  const steep = (x: number, z: number) => Math.hypot(getHeight(x + 1.2, z) - getHeight(x - 1.2, z), getHeight(x, z + 1.2) - getHeight(x, z - 1.2)) / 2.4;
+  const inStream = (x: number, z: number, w: number) => { const [a, c] = fallsSpace(x, z); return a > 4 && a < 75 && Math.abs(c) < w; };
 
   // Trees
   for (let a = 0; a < 150; a++) {
     const x = ox + rnd() * CHUNK_SIZE, z = oz + rnd() * CHUNK_SIZE;
-    const h = getHeight(x, z);
+    const h = baseHeight(x, z);
     if (h < WATER_Y + 0.7) continue;
     const slope = slopeAt(x, z);
     if (slope > 0.9) continue;
@@ -272,38 +313,40 @@ function buildChunk(cx: number, cz: number): Chunk {
     chance *= 1 - 0.93 * smoothstep(44, 58, h); // treeline
     if (kind === null || rnd() > chance) continue;
     const s = kind === 4 ? 0.7 + rnd() * 0.4 : kind === 2 ? 1.0 + rnd() * 0.6 : 0.85 + rnd() * 0.75;
-    trees.push({ id: `${key}:t${a}`, x, y: h, z, kind, s, rot: rnd() * Math.PI * 2, r: TREE_R[kind] * s + 0.04 });
+    const rot = rnd() * Math.PI * 2;
+    if (steep(x, z) > 1.05 || inStream(x, z, 5)) continue;
+    trees.push({ id: `${key}:t${a}`, x, y: getHeight(x, z), z, kind, s, rot, r: TREE_R[kind] * s + 0.04 });
   }
 
   // Rocks
   for (let a = 0; a < 26; a++) {
     const x = ox + rnd() * CHUNK_SIZE, z = oz + rnd() * CHUNK_SIZE;
-    const h = getHeight(x, z);
+    const h = baseHeight(x, z);
     const rocky = rockyAt(x, z);
     const slope = slopeAt(x, z);
     const p = Math.max(rocky * 0.5, slope > 0.45 ? 0.5 : 0) + (h > 55 ? 0.3 : 0);
     if (rnd() > p * 0.6 || h < WATER_Y - 0.5 || trailDistance(x, z) < 2.2) continue;
     if (POIS.some((q) => Math.hypot(q.x - x, q.z - z) < (PAD_R[q.kind] ?? 3))) continue;
     const s = 0.5 + rnd() * rnd() * 2.6;
-    rocks.push({ x, y: h - 0.1 * s, z, s, rot: rnd() * Math.PI * 2, r: 0.55 * s, tint: rnd() });
+    rocks.push({ x, y: getHeight(x, z) - 0.1 * s, z, s, rot: rnd() * Math.PI * 2, r: 0.55 * s, tint: rnd() });
   }
 
   // Ground cover
   for (let a = 0; a < 200; a++) {
     const x = ox + rnd() * CHUNK_SIZE, z = oz + rnd() * CHUNK_SIZE;
-    const h = getHeight(x, z);
+    const h = baseHeight(x, z);
     if (h < WATER_Y + 0.2) continue;
     if (slopeAt(x, z) > 0.8) continue;
     if (trailDistance(x, z) < 1.3) continue;
     const meadow = meadowAt(x, z);
     const roll = rnd();
-    tufts.push({ x, y: h, z, s: 0.6 + rnd() * 0.8, rot: rnd() * Math.PI * 2, kind: meadow > 0.5 ? (roll < 0.6 ? 0 : roll < 0.75 ? 1 : 2) : roll < 0.12 ? 0 : roll < 0.8 ? 1 : 2 });
+    tufts.push({ x, y: getHeight(x, z), z, s: 0.6 + rnd() * 0.8, rot: rnd() * Math.PI * 2, kind: meadow > 0.5 ? (roll < 0.6 ? 0 : roll < 0.75 ? 1 : 2) : roll < 0.12 ? 0 : roll < 0.8 ? 1 : 2 });
   }
 
   // Foraging and survey pickups
   for (let a = 0; a < 22; a++) {
     const x = ox + rnd() * CHUNK_SIZE, z = oz + rnd() * CHUNK_SIZE;
-    const h = getHeight(x, z);
+    const h = baseHeight(x, z);
     if (h < WATER_Y + 0.3 || slopeAt(x, z) > 0.7) continue;
     const region = regionAt(x, z);
     const meadow = meadowAt(x, z);
@@ -323,7 +366,21 @@ function buildChunk(cx: number, cz: number): Chunk {
     }
     if (!type) continue;
     if (type === 'chanterelle' && rnd() < 0.5) continue; // mushrooms are rarer
-    pickups.push({ id: `${key}:${a}`, type, x, y: h, z });
+    pickups.push({ id: `${key}:${a}`, type, x, y: getHeight(x, z), z });
+  }
+
+  // Fallen timber, from its own dice so nothing above shifts
+  const logs: Log[] = [], lr = mulberry(hash2(cx, cz, WORLD_SEED + 401) * 4294967295);
+  const tries = { evergreen: 9, deep: 20, forgotten: 14, riverlands: 9, highlands: 6, lake: 6 }[regionAt(ox + CHUNK_SIZE / 2, oz + CHUNK_SIZE / 2)];
+  for (let a = 0; a < tries; a++) {
+    const x = ox + lr() * CHUNK_SIZE, z = oz + lr() * CHUNK_SIZE, rot = lr() * Math.PI * 2, big = lr() < 0.35, len = big ? 7 + lr() * 8 : 2.5 + lr() * 5, r = big ? 0.36 + lr() * 0.26 : 0.13 + lr() * 0.16, kind = lr() < 0.5 ? 0 : 1, age = lr();
+    const dx = Math.sin(rot), dz = Math.cos(rot), L = len * 0.42, h0 = getHeight(x - dx * L, z - dz * L), h1 = getHeight(x + dx * L, z + dz * L), hm = getHeight(x, z), mid = (h0 + h1) / 2;
+    if (Math.min(h0, h1, hm) < WATER_Y + 0.25 || Math.abs(h1 - h0) > len * 0.35 || hm - mid > r * 0.9 || mid - hm > r * 1.6 || Math.hypot(x + 18, z + 10) < 16 || inStream(x, z, 9)) continue;
+    let ok = true;
+    for (let k = -1; k <= 1 && ok; k += 0.5) { const px = x + dx * len * 0.5 * k, pz = z + dz * len * 0.5 * k; if (trailDistance(px, pz) < 2.4 || POIS.some((p) => Math.hypot(p.x - px, p.z - pz) < Math.max(PAD_R[p.kind] ?? 6, p.kind === 'dock' ? 34 : 0) + 4)) ok = false; }
+    for (const t of trees) if (ok && distToSeg(t.x, t.z, x - dx * len * 0.5, z - dz * len * 0.5, x + dx * len * 0.5, z + dz * len * 0.5) < t.r + r + 0.15) ok = false;
+    if (!ok) continue;
+    logs.push({ x, y: Math.max(mid, hm) + r * (0.62 - age * 0.3), z, rot, len, r, tilt: Math.atan2(h1 - h0, L * 2), kind: kind as 0 | 1, age });
   }
 
   // Points of interest loot within this chunk
@@ -335,7 +392,7 @@ function buildChunk(cx: number, cz: number): Chunk {
     });
   }
 
-  return { key, cx, cz, heights, trees, rocks, tufts, pickups };
+  return { key, cx, cz, heights, trees, rocks, tufts, pickups, logs };
 }
 
 export function getChunk(cx: number, cz: number): Chunk {
@@ -391,9 +448,41 @@ function buildSolids(): Solid[] {
 let solids: Solid[] | null = null;
 export function poiSolids(): Solid[] { return (solids ??= buildSolids()); }
 
+export interface Stone { x: number; z: number; y: number; s: number; rot: number }
+/** Boulders in and along the river: thick below the falls and in the rapids, scattered elsewhere, and along parts of the lake shore. */
+let stones: Stone[] | null = null;
+export function riverStones(): Stone[] {
+  if (stones) return stones;
+  const r = mulberry(640), out: Stone[] = [];
+  const add = (x: number, z: number, s: number) => { if (Math.hypot(x - 76, z + 52) < 30 || Math.hypot(x - 58, z + 48) < 16) return; out.push({ x, z, y: Math.max(getHeight(x, z), -1.6) + s * 0.12, s, rot: r() * 6.28 }); };
+  for (let i = 0; i < 46; i++) { const a = r() * 6.28, d = 5 + r() * 12; add(FALLS.x + FALLS.dx * 5 + Math.cos(a) * d, FALLS.z + FALLS.dz * 5 + Math.sin(a) * d, 0.35 + r() * r() * 1.9); }
+  let run = 0;
+  for (let s = 0; s < RIVER.length - 1; s++) {
+    const [ax, az] = RIVER[s], [bx, bz] = RIVER[s + 1], l = Math.hypot(bx - ax, bz - az), n = Math.round(l / 1.5);
+    for (let i = 0; i < n; i++) { const t = r(), along = run + t * l, rapid = Math.max(smoothstep(24, 8, Math.abs(along - 62)), smoothstep(22, 6, Math.abs(along - 205))), off = (r() - 0.5) * (rapid > 0.3 ? 15 : 22); if (rapid < 0.3 && Math.abs(off) < 6 && r() < 0.85) continue; if (r() > 0.35 + rapid) continue; add(ax + (bx - ax) * t + (-(bz - az) / l) * off, az + (bz - az) * t + ((bx - ax) / l) * off, 0.22 + r() * r() * (0.9 + rapid)); }
+    run += l;
+  }
+  for (let i = 0; i < 260; i++) { const a = r() * 6.283, cl = Math.sin(a * 5 + 1) * 0.5 + Math.sin(a * 11) * 0.5; if (cl < 0.1) continue; const d = LAKE.r + 2 + r() * 13; add(LAKE.x + Math.cos(a) * d, LAKE.z + Math.sin(a) * d, 0.25 + r() * r() * 2.1 * cl); }
+  return (stones = out);
+}
+
 export const felledTrees = new Set<string>();
 
 export interface Circle { x: number; z: number; r: number }
+
+/** Trunks up to this radius are stepped over; thicker ones have to be walked round. */
+const STEP_LOG = 0.3;
+/** Top of a fallen trunk low enough to step onto, or -1e9. */
+function logTop(x: number, z: number): number {
+  let y = -1e9;
+  const [cx, cz] = chunkOf(x, z);
+  for (const l of getChunk(cx, cz).logs) {
+    if (l.r > STEP_LOG || Math.abs(l.x - x) > 5 || Math.abs(l.z - z) > 5) continue;
+    const sx = Math.sin(l.rot), sz = Math.cos(l.rot), t = (x - l.x) * sx + (z - l.z) * sz, d = Math.abs((x - l.x) * sz - (z - l.z) * sx);
+    if (Math.abs(t) < l.len / 2 && d < l.r) y = Math.max(y, l.y + Math.tan(l.tilt) * t + Math.sqrt(l.r * l.r - d * d) * 0.9);
+  }
+  return y;
+}
 
 /** Solid circles (trees, rocks, POI buildings) near a point, for player collision. */
 export function collidersNear(x: number, z: number): Circle[] {
@@ -403,7 +492,12 @@ export function collidersNear(x: number, z: number): Circle[] {
     const c = getChunk(cx + dx, cz + dz);
     for (const t of c.trees) if (!felledTrees.has(t.id) && Math.abs(t.x - x) < 3 && Math.abs(t.z - z) < 3) out.push({ x: t.x, z: t.z, r: t.r });
     for (const r of c.rocks) if (Math.abs(r.x - x) < 4 && Math.abs(r.z - z) < 4) out.push({ x: r.x, z: r.z, r: r.r * 0.9 });
+    for (const l of c.logs) if (l.r > STEP_LOG && Math.abs(l.x - x) < 9 && Math.abs(l.z - z) < 9) {
+      const sx = Math.sin(l.rot), sz = Math.cos(l.rot), t = clamp((x - l.x) * sx + (z - l.z) * sz, -l.len / 2, l.len / 2);
+      out.push({ x: l.x + sx * t, z: l.z + sz * t, r: l.r * 0.85 });
+    }
   }
+  for (const o of riverStones()) if (o.s > 0.5 && Math.abs(o.x - x) < 4 && Math.abs(o.z - z) < 4) out.push({ x: o.x, z: o.z, r: o.s * 0.62 });
   for (const o of poiSolids()) if (o.r && Math.abs(o.x - x) < 5 && Math.abs(o.z - z) < 5) out.push({ x: o.x, z: o.z, r: o.r });
   return out;
 }
@@ -495,6 +589,8 @@ export function groundHeight(x: number, z: number): number {
   const b = buildingAt(x, z);
   return b ? Math.max(h, b.y) : h;
 }
+/** Ground for walking: also counts small fallen trunks as something to step up onto. */
+export function walkHeight(x: number, z: number): number { const g = groundHeight(x, z); return buildingAt(x, z) ? g : Math.max(g, logTop(x, z)); }
 
 /** Height of the rendered terrain triangle at a point (slightly smoother than getHeight). */
 export function meshHeight(x: number, z: number): number {

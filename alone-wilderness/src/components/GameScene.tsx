@@ -2,7 +2,10 @@ import { Canvas } from '@react-three/fiber';
 import { useGame } from '../game/store';
 import { Rig } from './Rig';
 import { Atmosphere } from './Atmosphere';
-import { Terrain, Water } from './Terrain';
+import { Terrain } from './Terrain';
+import { Water } from './Water';
+import { Post } from './Post';
+import { Weather } from './Weather';
 import { Vegetation } from './Vegetation';
 import { Structures, BuildGhost } from './Props';
 import { Creatures } from './Creatures';
@@ -10,7 +13,6 @@ import { placeStructure, cancelBuild, treeChop, meleeAttack, startDraw, throwSpe
 import { sim } from '../game/sim';
 
 export function GameScene() {
-  const quality = useGame((s) => s.settings.quality);
   const fov = useGame((s) => s.settings.fov);
 
   const onMouseDown = (e: React.MouseEvent) => {
@@ -32,12 +34,11 @@ export function GameScene() {
   return (
     <div className="scene" onMouseDown={onMouseDown} onContextMenu={(e) => e.preventDefault()}>
       <Canvas
-        shadows={quality > 0}
-        dpr={1}
-        camera={{ fov, near: 0.08, far: 900, position: [0, 2, 0] }}
-        gl={{ antialias: quality > 0, powerPreference: 'high-performance' }}
+        shadows="percentage"
+        flat
+        camera={{ fov, near: 0.1, far: 9500, position: [0, 2, 0] }}
+        gl={{ antialias: false, stencil: false, powerPreference: 'high-performance' }}
       >
-        <color attach="background" args={['#9fb2b8']} />
         <Rig />
         <Atmosphere />
         <Terrain />
@@ -46,6 +47,8 @@ export function GameScene() {
         <Structures />
         <Creatures />
         <BuildGhost />
+        <Weather />
+        <Post />
       </Canvas>
     </div>
   );

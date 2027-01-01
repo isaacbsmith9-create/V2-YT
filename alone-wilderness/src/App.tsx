@@ -1,3 +1,5 @@
+import { frameStats } from './components/gfx/quality';
+import { stream } from './components/Terrain';
 import { useEffect, useState } from 'react';
 import { useGame, setScreen, pushMessage } from './game/store';
 import type { Screen } from './game/store';
@@ -111,7 +113,7 @@ export default function App() {
 
   useEffect(() => {
     if (new URLSearchParams(location.search).has('debug')) {
-      (window as unknown as { __aw: unknown }).__aw = { game: useGame, P, sim, actions: A, world: W, wild: Wild, projectiles, RECIPES, STRUCTURES, tick, fastForward, audio, interact };
+      (window as unknown as { __aw: unknown }).__aw = { game: useGame, P, sim, actions: A, world: W, wild: Wild, projectiles, RECIPES, STRUCTURES, tick, fastForward, audio, interact, stream, frameStats };
     }
     applySettings(loadSettings());
     const down = (e: KeyboardEvent) => {

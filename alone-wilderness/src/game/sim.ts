@@ -11,7 +11,7 @@ import { WEATHER, pickNextWeather, weatherDuration } from './weather';
 import { updateAnimals, spawnAnimals, SPECIES } from './wildlife';
 import type { AnimalEvent, Track } from './wildlife';
 import { audio } from './audio';
-import { chunkOf, getChunk, getHeight, regionAt, felledTrees, nearWater, discoverPoi, POIS, onDock, buildingAt, poiBuildings, toWorld, riverDistance, LAKE } from './world';
+import { chunkOf, getChunk, getHeight, regionAt, felledTrees, nearWater, discoverPoi, POIS, onDock, buildingAt, poiBuildings, toWorld, riverDistance, LAKE, FALLS } from './world';
 import type { Pickup, Tree } from './world';
 import { rng01 } from './rng';
 import {
@@ -548,7 +548,7 @@ export function tick(dt: number, playing: boolean) {
     const fireD = Math.min(99, ...s.structures.filter((f) => f.kind === 'fire' && f.lit).map((f) => Math.hypot(f.x - P.x, f.z - P.z)));
     const waterD = Math.min(riverDistance(P.x, P.z) - 4, Math.abs(Math.hypot(P.x - LAKE.x, P.z - LAKE.z) - LAKE.r) + 6);
     const inDoors = shelteredAt(P.x, P.z);
-    audio.setEnvironment({ wind: (s.weather.wind + s.weather.gust) * (inDoors ? 0.4 : 1), rain: s.weather.rain, roof: inDoors, fire: Math.max(0, 1 - fireD / 12), water: Math.max(0, 1 - Math.max(0, waterD) / 45), night: s.hour < 5.5 || s.hour > 20 });
+    audio.setEnvironment({ wind: (s.weather.wind + s.weather.gust) * (inDoors ? 0.4 : 1), rain: s.weather.rain, roof: inDoors, fire: Math.max(0, 1 - fireD / 12), water: Math.max(0, 1 - Math.max(0, waterD) / 45, 1.9 * (1 - Math.hypot(P.x - FALLS.x, P.z - FALLS.z) / 90)), night: s.hour < 5.5 || s.hour > 20 });
     audio.setListener(P.x, P.y, P.z, P.yaw);
     const calm = 1 - s.weather.rain;
     const near = () => [P.x + (rng01() - 0.5) * 70, P.z + (rng01() - 0.5) * 70] as const;

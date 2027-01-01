@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { createPortal, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { useGame } from '../game/store';
+import { pushMessage, useGame } from '../game/store';
+import type { Level } from '../game/store';
+import { applySettings } from '../ui/Menus';
 import { tick } from '../game/sim';
 import { P } from '../game/player';
 import { invCount } from '../game/actions';
@@ -9,6 +11,8 @@ import { WATER_Y } from '../game/constants';
 import { clamp } from '../game/rng';
 import { mergeParts, wind } from './assets';
 import { view } from './view';
+import { renderScale } from './gfx/quality';
+import { L, surfaceMaterial } from './gfx/surfaces';
 
 type Part = Parameters<typeof mergeParts>[0][number];
 const SKIN = 0xb98a69, NAIL = 0xd2a88a, SLEEVE = 0x4b5742, CUFF = 0x39432f, WOOD = 0x8a6540, STEEL = 0x8f969b;
@@ -66,6 +70,15 @@ const GRIP: Record<string, { p: [number, number, number]; r: [number, number, nu
 };
 const rodTip = new THREE.Vector3();
 
+/** The held things move with the camera, so their grain is projected in their own space rather than the world's. */
+function gripMaterial(m: THREE.MeshStandardMaterial, layer: number, scale: number, strength: number) { return surfaceMaterial(m, { layer, scale, tint: true, strength, local: true }); }
+/** Skin that lets a little light through, and a woven sleeve, told apart by colour. */
+function handMaterial() {
+  return surfaceMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }), { layer: L.cloth, scale: 7, tint: true, strength: 0.7, local: true }, (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace('surfaceAO = S.ao;', `float skin = smoothstep(0.1, 0.25, vColor.r - vColor.b); { float pore = texture2D(uNoise, (vW.xy + vW.z) * 9.0).g, blotch = texture2D(uNoise, (vW.xy + vW.z) * 1.7).r; diffuseColor.rgb = mix(diffuseColor.rgb, vColor.rgb * (0.72 + blotch * 0.34) * mix(vec3(1.0), vec3(1.08, 0.94, 0.9), pore), skin); propN = mix(propN, vec3(pore - 0.5) * 0.22, skin); S.r = mix(S.r, 0.5 + pore * 0.2, skin); } surfaceAO = mix(S.ao, 1.0, skin);`);
+  });
+}
+
 function Hand({ geo, arm, pose: p, mat }: { geo: THREE.BufferGeometry; arm: THREE.BufferGeometry; pose: ReturnType<typeof pose>; mat: THREE.Material }) {
   return <><mesh geometry={geo} material={mat} rotation={[0, p.turn, 0]} /><mesh geometry={arm} material={mat} position={p.at} quaternion={p.arm} /></>;
 }
@@ -74,12 +87,13 @@ function Hands() {
   const held = useGame((s) => s.held);
   const g = useRef<THREE.Group>(null), right = useRef<THREE.Group>(null), arrow = useRef<THREE.Group>(null);
   const strings = [useRef<THREE.Mesh>(null), useRef<THREE.Mesh>(null)];
-  const swapT = useRef(1), shown = useRef<string | null>(null);
+  const swapT = useRef(1), shown = useRef<string | null>(null), lag = useRef({ yaw: 0, pitch: 0, x: 0, y: 0 });
+  const sprintT = useRef(0);
   const res = useMemo(() => ({
     hand: fist(1), left: fist(-1), arm: forearm(),
     poses: Object.fromEntries(Object.entries(GRIP).map(([k, v]) => [k, pose(v.r, k === 'bow' ? -1 : 1)])), draw: pose(GRIP.bow.r, 1, [0.9, -0.5, 0.12]),
     tools: Object.fromEntries(Object.entries(TOOLS).map(([k, t]) => [k, { wood: t.wood.length ? mergeParts(t.wood) : null, metal: t.metal.length ? mergeParts(t.metal) : null }])),
-    skin: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78 }), wood: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72 }), metal: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.36, metalness: 0.5 }),
+    skin: handMaterial(), wood: gripMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 }), L.wood, 5, 0.5), metal: gripMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.85 }), L.rock, 6, 0.25),
     cord: new THREE.MeshStandardMaterial({ color: '#d9cfb0', roughness: 0.9 }),
   }), []);
   useFrame((_, dt) => {
@@ -89,11 +103,16 @@ function Hands() {
     if (!held || !GRIP[held]) { o.visible = false; return; }
     const s = useGame.getState();
     o.visible = s.inGame && !s.dead && s.screen !== 'intro';
-    const grip = GRIP[held], walk = P.distance * 3.6, m = P.grounded ? P.moving : 0, breath = Math.sin(wind.uTime.value * 1.5) * 0.003;
+    const grip = GRIP[held], walk = motion.phase, m = motion.step * s.settings.motion, breath = Math.sin(wind.uTime.value * 1.5) * 0.003;
     const e = 1 - Math.pow(1 - swapT.current, 3);
-    const px = grip.p[0] + Math.sin(walk * 0.5) * 0.013 * m, py = grip.p[1] - Math.abs(Math.cos(walk * 0.5)) * 0.018 * m + breath - (1 - e) * 0.35 - (P.sprint ? 0.05 : 0), pz = grip.p[2];
+    const px = grip.p[0] + Math.sin(walk * 0.5) * 0.013 * m, py = grip.p[1] - Math.abs(Math.cos(walk * 0.5)) * 0.018 * m + breath - (1 - e) * 0.35, pz = grip.p[2];
     o.position.set(px, py, pz); o.rotation.set(...grip.r);
-    if (P.sprint && held !== 'bow') o.rotation.x += 0.25;
+    // tools trail the turn of the head and settle, as weight does
+    const k = s.settings.motion, G = lag.current, dy = Math.atan2(Math.sin(P.yaw - G.yaw), Math.cos(P.yaw - G.yaw)), dp = P.pitch - G.pitch; G.yaw = P.yaw; G.pitch = P.pitch;
+    G.x += (clamp(dy / Math.max(dt, 0.008), -4, 4) * 0.011 - G.x) * Math.min(1, dt * 9); G.y += (clamp(dp / Math.max(dt, 0.008), -4, 4) * 0.009 - G.y) * Math.min(1, dt * 9);
+    o.position.x += G.x * k; o.position.y += -G.y * k - motion.dip * 0.5; o.rotation.y += G.x * 2.2 * k; o.rotation.z += motion.roll * 2; o.rotation.x -= G.y * 1.6 * k;
+    sprintT.current += ((P.sprint && held !== 'bow' ? 1 : 0) - sprintT.current) * Math.min(1, dt * 7); o.rotation.x += sprintT.current * 0.25; o.position.y -= sprintT.current * 0.05;
+    if (P.reach > 0) { const a = Math.sin((1 - P.reach) * Math.PI); o.position.y -= a * 0.16; o.position.z -= a * 0.07; o.rotation.x -= a * 0.45; }
     const t = 1 - P.swing; // 0 to 1 through the stroke
     if (P.swing > 0) {
       const wind1 = Math.min(1, t / 0.28), hit = clamp((t - 0.28) / 0.2, 0, 1), back = clamp((t - 0.48) / 0.52, 0, 1), stroke = hit * (1 - back * back * (3 - 2 * back)), lift = wind1 * (1 - hit);
@@ -125,6 +144,17 @@ function Hands() {
   );
 }
 
+/** The empty left hand, seen only while picking something up, drinking or working. */
+function ReachHand() {
+  const g = useRef<THREE.Group>(null), res = useMemo(() => ({ hand: fist(-1), arm: forearm(), pose: pose([-0.9, 0.2, 0.5], -1, [0.35, -0.55, 0.8]), mat: handMaterial() }), []);
+  useFrame(() => {
+    const o = g.current; if (!o) return; const s = useGame.getState(); o.visible = P.reach > 0 && s.inGame && !s.dead && s.screen === 'playing'; if (!o.visible) return;
+    const t = 1 - P.reach, out = Math.sin(Math.min(1, t * 1.15) * Math.PI), e = out * out * (3 - 2 * out);
+    o.position.set(-0.3 + e * 0.17, -0.52 + e * 0.27, -0.3 - e * 0.24); o.rotation.set(-0.9 - e * 0.35, 0.2, 0.5 - e * 0.3);
+  });
+  return <group ref={g} visible={false} scale={0.9}><Hand geo={res.hand} arm={res.arm} pose={res.pose} mat={res.mat} /></group>;
+}
+
 /** Line from rod tip to bobber, sagging until something pulls. */
 function FishingLine() {
   const N = 14, bob = useRef<THREE.Group>(null);
@@ -143,53 +173,63 @@ function FishingLine() {
   return <><primitive object={line} /><group ref={bob} visible={false}><mesh><sphereGeometry args={[0.045, 12, 9]} /><meshStandardMaterial color="#c0402c" roughness={0.4} /></mesh><mesh position={[0, 0.06, 0]}><cylinderGeometry args={[0.007, 0.012, 0.07, 6]} /><meshStandardMaterial color="#ece6d4" /></mesh></group></>;
 }
 
+/** Small involuntary movements of the head, shared with whatever the hands hold. */
+const motion = { dip: 0, dipV: 0, roll: 0, step: 0, phase: 0 };
+
 export function Rig() {
-  const { camera, scene, gl } = useThree();
-  const acc = useRef({ n: 0, t: 0, scale: 1, good: 0 });
-  const spot = useMemo(() => new THREE.SpotLight('#fff0d4', 0, 48, 0.46, 0.65, 1.3), []);
+  const { camera, scene } = useThree();
+  const acc = useRef({ n: 0, t: 0, good: 0, bad: 0 });
+  const spot = useMemo(() => new THREE.SpotLight('#ffe9c8', 0, 60, 0.5, 0.75, 1.5), []);
   const spotTarget = useMemo(() => new THREE.Object3D(), []);
-  const quality = useGame((s) => s.settings.quality);
-  const size = useThree((s) => s.size);
+  const quality = useGame((s) => s.settings.quality), scale = useGame((s) => s.settings.scale);
 
   useEffect(() => {
-    scene.add(camera); camera.add(spot, spotTarget);
+    scene.add(camera); camera.add(spot, spotTarget); spot.layers.enable(1);
     spot.target = spotTarget; spotTarget.position.set(0, 0, -6); spot.position.set(0.15, -0.1, 0);
     return () => { camera.remove(spot, spotTarget); };
   }, [camera, scene, spot, spotTarget]);
-  const applyScale = () => gl.setPixelRatio(Math.min(window.devicePixelRatio, [1, 1.5, 2][quality]) * acc.current.scale);
-  useEffect(() => { acc.current.scale = 1; applyScale(); }, [quality, size]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { renderScale.value = 1; acc.current.good = 0; }, [quality, scale]);
 
   useFrame((_, dt) => {
-    const d = Math.min(dt, 0.05);
+    const d = Math.min(dt, 0.05), a = acc.current, fall = P.vy, wasUp = !P.grounded;
     tick(d, true);
+    P.reach = Math.max(0, P.reach - d * 1.9);
     const s = useGame.getState(), cam = camera as THREE.PerspectiveCamera;
     if (s.inGame) {
-      const walk = P.distance * 3.6, m = P.grounded ? P.moving : 0;
-      cam.position.set(P.x, P.y + Math.cos(walk) * 0.022 * m, P.z);
-      cam.rotation.set(P.pitch, P.yaw, Math.sin(walk * 0.5) * 0.0022 * m, 'YXZ');
+      const k = s.settings.motion, m = P.grounded ? P.moving : 0, sprint = P.sprint ? 1 : 0;
+      // stride: the head dips once per step and sways once per pair, longer and deeper at a run
+      motion.step += (m - motion.step) * Math.min(1, d * 7); motion.phase += Math.hypot(P.vx, P.vz) * d * (P.sprint ? 2.75 : 3.5);
+      const w = motion.phase, amp = motion.step * k * (1 + sprint * 0.7);
+      if (wasUp && P.grounded) motion.dipV += clamp(-fall, 0, 9) * 0.115 * k;
+      motion.dipV += (-motion.dip * 190 - motion.dipV * 21) * d; motion.dip = clamp(motion.dip + motion.dipV * d, -0.04, 0.2);
+      const side = P.vx * Math.cos(P.yaw) - P.vz * Math.sin(P.yaw); motion.roll += (-side * 0.0035 * k - motion.roll) * Math.min(1, d * 6);
+      const sway = Math.sin(w * 0.5) * 0.017 * amp, t = wind.uTime.value, br = (1 + (1 - s.vitals.stamina / 100) * 2.2) * k;
+      cam.position.set(P.x + Math.cos(P.yaw) * sway, P.y - Math.abs(Math.sin(w * 0.5)) * 0.03 * amp + 0.015 * amp - motion.dip + Math.sin(t * 1.5) * 0.0022 * br, P.z - Math.sin(P.yaw) * sway);
+      cam.rotation.set(P.pitch + Math.sin(w) * 0.0016 * amp - motion.dip * 0.12 + Math.sin(t * 1.5 + 0.6) * 0.0009 * br, P.yaw, Math.sin(w * 0.5) * 0.0024 * amp + motion.roll, 'YXZ');
     } else {
       const t = wind.uTime.value;
       cam.position.set(view.x, view.y + Math.sin(t * 0.3) * 0.03, view.z); cam.rotation.set(view.pitch + Math.sin(t * 0.11) * 0.01, view.yaw + Math.sin(t * 0.05) * 0.07, 0, 'YXZ');
     }
-    const fov = s.inGame ? s.settings.fov + (P.sprint ? 4 : 0) - P.draw * 14 : 55;
-    if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * Math.min(1, d * 9); cam.updateProjectionMatrix(); }
+    const fov = s.inGame ? s.settings.fov + (P.sprint ? 4 * s.settings.motion : 0) - P.draw * 14 : 55;
+    if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * Math.min(1, d * 6); cam.updateProjectionMatrix(); }
     wind.uTime.value += d;
     wind.uWind.value = clamp(s.inGame ? s.weather.wind + s.weather.gust : view.weather.wind, 0, 1);
-    spot.intensity = s.flashlight && s.inGame ? 60 : 0;
+    spot.intensity = s.flashlight && s.inGame ? 42 : 0;
 
-    const a = acc.current;
     a.n += 1; a.t += dt;
     if (a.t > 1) {
       const fps = a.n / a.t; a.n = 0; a.t = 0;
       if (s.settings.showFps) useGame.setState({ fps: Math.round(fps) });
       // Trade sharpness for smoothness when the machine cannot keep up, and take it back cautiously.
       if (s.settings.adaptive && document.visibilityState === 'visible') {
-        const before = a.scale;
-        if (fps < 44) { a.scale = Math.max(0.55, a.scale - 0.1); a.good = 0; }
-        else if (fps > 57) { if (++a.good > 8 && a.scale < 1) { a.scale = Math.min(1, a.scale + 0.05); a.good = 0; } } else a.good = 0;
-        if (before !== a.scale) applyScale();
+        if (fps < 44) {
+          // Once sharpness alone is not enough, step the preset down and say so
+          if (s.inGame && s.screen === 'playing' && renderScale.value <= 0.51 && fps < 30 && s.settings.quality > 0 && ++a.bad > 5) { a.bad = 0; const quality = (s.settings.quality - 1) as Level; applySettings({ ...s.settings, quality, gfx: {} }); pushMessage(`Graphics set to ${['Low', 'Medium', 'High'][quality]} to keep the game smooth. You can change this in Settings.`, 'info'); }
+          renderScale.value = Math.max(0.5, renderScale.value - 0.1); a.good = 0;
+        }
+        else if (fps > 57) { a.bad = 0; if (++a.good > 8 && renderScale.value < 1) { renderScale.value = Math.min(1, renderScale.value + 0.05); a.good = 0; } } else a.good = 0;
       }
     }
   });
-  return <>{createPortal(<Hands />, camera)}<FishingLine /></>;
+  return <>{createPortal(<><Hands /><ReachHand /></>, camera)}<FishingLine /></>;
 }

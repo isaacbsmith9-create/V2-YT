@@ -6,28 +6,40 @@ import type { Structure } from '../game/store';
 import { CABIN, DOCK, POIS, STATION, floorLevel, getHeight, poiBuildings, poiSolids, roomWalls } from '../game/world';
 import { cabinProgress, ghostSpot } from '../game/actions';
 import { mulberry } from '../game/rng';
-import { detailify, env, geo, mat, mergeParts, wind } from './assets';
+import { env, mergeParts, wind } from './assets';
+import { L, surfaceMaterial } from './gfx/surfaces';
+import { ROCKS_MID, ROCKS, stumpGeo } from './gfx/plants';
 import { P } from '../game/player';
 
 type V3 = [number, number, number];
 type Part = Parameters<typeof mergeParts>[0][number];
 type Piece = { geo: THREE.BufferGeometry; mat: THREE.Material };
 
+const std = (p: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, ...p });
 const M = {
-  wood: detailify(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }), 'wood'),
-  stone: detailify(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), 'rock'),
-  cloth: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: THREE.DoubleSide }),
-  metal: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.55 }),
+  wood: surfaceMaterial(std(), { layer: L.wood, scale: 0.9, tint: true, moss: 0.22 }),
+  stone: surfaceMaterial(std(), { layer: L.rock, scale: 0.55, tint: true, moss: 0.35 }),
+  cloth: surfaceMaterial(std({ side: THREE.DoubleSide }), { layer: L.cloth, scale: 1.6, tint: true }),
+  metal: surfaceMaterial(std({ metalness: 0.75, roughness: 0.62 }), { layer: L.rock, scale: 1.4, tint: true, strength: 0.35 }),
 };
+/** The same materials after decades in the rain: moss in every joint and grey, lifted grain. */
+const AGED: typeof M = {
+  wood: surfaceMaterial(std(), { layer: L.wood, scale: 0.8, tint: true, moss: 0.72, strength: 1.5 }),
+  stone: surfaceMaterial(std(), { layer: L.rock, scale: 0.5, tint: true, moss: 0.8 }),
+  cloth: surfaceMaterial(std({ side: THREE.DoubleSide }), { layer: L.cloth, scale: 1.3, tint: true, moss: 0.35 }),
+  metal: surfaceMaterial(std({ metalness: 0.3, roughness: 0.9 }), { layer: L.dirt, scale: 1.1, tint: true, moss: 0.3, strength: 0.6 }),
+};
+const stumpMat = surfaceMaterial(new THREE.MeshStandardMaterial({ roughness: 1 }), { layer: L.bark, scale: 1, uv: true, moss: 0.8, layerAttr: true });
 
 /** Collects primitive parts by material and merges them into at most four meshes. */
 class Kit {
+  constructor(private mats = M) {}
   parts: Record<keyof typeof M, Part[]> = { wood: [], stone: [], cloth: [], metal: [] };
   r = mulberry(17);
   shade(c: number, v = 0.16) { return new THREE.Color(c).multiplyScalar(1 - v / 2 + this.r() * v).getHex(); }
   box(m: keyof typeof M, size: V3, pos: V3, color: number, rot: V3 = [0, 0, 0]) { this.parts[m].push({ geo: new THREE.BoxGeometry(...size), color: this.shade(color), pos, rot }); return this; }
   ball(m: keyof typeof M, scale: V3, pos: V3, color: number, rot: V3 = [0, 0, 0]) { this.parts[m].push({ geo: new THREE.SphereGeometry(1, 12, 9), color: this.shade(color), pos, rot, scale }); return this; }
-  rock(scale: V3, pos: V3, color = 0x7d7a72) { const g = geo.rock().clone(); this.parts.stone.push({ geo: g, color: this.shade(color, 0.25), pos, rot: [0, this.r() * 6, 0], scale }); return this; }
+  rock(scale: V3, pos: V3, color = 0x7d7a72) { const g = ROCKS_MID().clone(); this.parts.stone.push({ geo: g, color: this.shade(color, 0.25), pos, rot: [0, this.r() * 6, 0], scale }); return this; }
   /** A round pole between two points, with pale cut ends. */
   pole(a: V3, b: V3, r0: number, r1: number, color: number, ends = false, m: keyof typeof M = 'wood') {
     const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]), len = d.length();
@@ -37,14 +49,14 @@ class Kit {
     if (ends) this.parts[m].push({ geo: new THREE.CylinderGeometry(r1 * 0.985, r0 * 0.985, len + 0.006, 10, 1), color: this.shade(0xb8935f), pos, rot });
     return this;
   }
-  build(): Piece[] { return (Object.keys(this.parts) as (keyof typeof M)[]).filter((k) => this.parts[k].length).map((k) => ({ geo: mergeParts(this.parts[k]), mat: M[k] })); }
+  build(): Piece[] { return (Object.keys(this.parts) as (keyof typeof M)[]).filter((k) => this.parts[k].length).map((k) => ({ geo: mergeParts(this.parts[k]), mat: this.mats[k] })); }
 }
 
 const BARK = 0x7a5c41, PALE = 0xa98558, OLD = 0x6f6456, CORD = 0xbfa36e;
 
 /** Log or plank house on the shared wall layout. `built` runs 0-1 as materials arrive. */
 function house(w: number, d: number, style: 'log' | 'old' | 'station', built = 1): Piece[] {
-  const k = new Kit(), logs = style !== 'station', bark = style === 'old' ? OLD : 0x8a6a48, step = 0.27, full = 9, eave = 2.42;
+  const k = new Kit(style === 'log' ? M : AGED), logs = style !== 'station', bark = style === 'old' ? OLD : 0x8a6a48, step = 0.27, full = 9, eave = 2.42;
   const layers = Math.max(1, Math.round(Math.min(1, built / 0.75) * full));
   for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, -1], [0, 1], [-1, 0], [1, 0]]) k.rock([0.42, 0.75, 0.42], [(sx * w) / 2, -0.35, (sz * d) / 2]);
   for (const b of roomWalls(w, d)) {
@@ -178,8 +190,10 @@ function model(kind: Structure['kind'], n = 0) {
   if (!p) cache.set(key, (p = campModel(kind, n)));
   return p;
 }
+/** Also seen in the lake. */
+const mirrored = (m: THREE.Object3D | null) => { m?.layers.enable(1); };
 function Pieces({ list }: { list: Piece[] }) {
-  return <>{list.map((p, i) => <mesh key={i} geometry={p.geo} material={p.mat} castShadow receiveShadow />)}</>;
+  return <>{list.map((p, i) => <mesh key={i} geometry={p.geo} material={p.mat} castShadow receiveShadow ref={mirrored} />)}</>;
 }
 
 // ----- Fire and smoke -----
@@ -203,7 +217,7 @@ const flameMat = new THREE.ShaderMaterial({
       // rising sparks
       vec2 g = vec2(vU.x * 9.0, vU.y * 6.0 - t * 1.6); float id = h(floor(g)); vec2 q = fract(g) - vec2(0.3 + 0.4 * id, 0.5);
       float sp = step(0.93, id) * smoothstep(0.09, 0.02, length(q)) * smoothstep(1.0, 0.4, vU.y) * smoothstep(0.5, 0.2, abs(vU.x - 0.5));
-      gl_FragColor = vec4(c * a * 1.15 + vec3(1.0, 0.55, 0.15) * sp, 1.0); }`,
+      gl_FragColor = vec4(pow(c, vec3(2.2)) * a * (2.0 + 9.0 * smoothstep(0.1, 0.5, body)) + vec3(9.0, 2.6, 0.3) * sp, 1.0); }`,
 });
 const smokeMat = new THREE.ShaderMaterial({
   transparent: true, depthWrite: false, toneMapped: false,
@@ -212,8 +226,7 @@ const smokeMat = new THREE.ShaderMaterial({
     void main() { vec2 p = vU; p.x -= uWind * 0.35 * p.y * p.y + (n2(vec2(p.y * 2.0 - uTime * 0.25, vS * 20.0)) - 0.5) * 0.3 * p.y;
       float w = 0.05 + p.y * 0.3, d = fb(vec2(p.x * 5.0, p.y * 5.5 - uTime * 0.55) + vS * 30.0);
       float a = smoothstep(1.0, 0.0, abs(p.x - 0.5) / w) * smoothstep(0.3, 0.75, d) * smoothstep(0.05, 0.16, p.y) * pow(1.0 - p.y, 1.4);
-      gl_FragColor = vec4(uHorizon * 0.8 + 0.04, a * 0.42);
-      #include <colorspace_fragment>
+      gl_FragColor = vec4(uHorizon * 0.75 + vec3(0.5, 0.17, 0.04) * exp(-p.y * 9.0), a * 0.5);
     }`,
 });
 const quad = new THREE.PlaneGeometry(1, 1);
@@ -260,21 +273,21 @@ function poiPieces(): { pos: V3; rot: number; list: Piece[] }[] {
   out.push({ pos: [cabin.x, cabin.y, cabin.z], rot: cabin.rot, list: house(CABIN.w, CABIN.d, 'old') });
   out.push({ pos: [station.x, station.y, station.z], rot: station.rot, list: house(STATION.w, STATION.d, 'station') });
   for (const p of POIS) {
-    const k = new Kit(), y = getHeight(p.x, p.z), stones = poiSolids().filter((o) => Math.hypot(o.x - p.x, o.z - p.z) < 20);
+    const k = new Kit(AGED), y = getHeight(p.x, p.z), stones = poiSolids().filter((o) => Math.hypot(o.x - p.x, o.z - p.z) < 20);
     if (p.kind === 'cave') {
       const geos = stones.map((o) => {
-        const g = geo.rock().clone().toNonIndexed(), m = new THREE.Matrix4().compose(new THREE.Vector3(o.x - p.x, o.y, o.z - p.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), o.x * 5), new THREE.Vector3(o.s, o.s * 1.25, o.s));
+        const g = ROCKS[0]().clone().toNonIndexed(), m = new THREE.Matrix4().compose(new THREE.Vector3(o.x - p.x, o.y, o.z - p.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), o.x * 5), new THREE.Vector3(o.s, o.s * 1.25, o.s));
         g.applyMatrix4(m);
         const pa = g.attributes.position, c = new Float32Array(pa.count * 3);
         // rock facing the chamber never sees the sky: shade it into darkness
         for (let i = 0; i < pa.count; i++) { const d = Math.hypot(pa.getX(i), (pa.getY(i) - 1.2) * 1.1, pa.getZ(i)), l = 0.06 + 0.56 * THREE.MathUtils.smoothstep(d, 2.6, 5); c[i * 3] = l; c[i * 3 + 1] = l * 0.98; c[i * 3 + 2] = l * 0.92; }
         g.setAttribute('color', new THREE.BufferAttribute(c, 3));
-        return { geo: g, mat: M.stone };
+        return { geo: g, mat: AGED.stone };
       });
       out.push({ pos: [p.x, y, p.z], rot: 0, list: geos });
       k.ball('stone', [3.1, 0.05, 3.1], [0, 0.01, 0], 0x15130f);
     } else if (p.kind === 'logging') {
-      for (const o of stones) if (o.kind === 'stump') out.push({ pos: [o.x, getHeight(o.x, o.z), o.z], rot: o.x, list: [{ geo: geo.stump().clone().scale(o.s, 1, o.s), mat: mat.tree() }] });
+      for (const o of stones) if (o.kind === 'stump') out.push({ pos: [o.x, getHeight(o.x, o.z), o.z], rot: o.x, list: [{ geo: stumpGeo().clone().scale(o.s, 1, o.s), mat: stumpMat }] });
       for (const [lx, ly] of [[-0.9, 0.3], [-0.3, 0.3], [0.3, 0.3], [0.9, 0.3], [-0.6, 0.82], [0, 0.82], [0.6, 0.82], [-0.3, 1.33], [0.3, 1.33]]) k.pole([-2.8 + k.r() * 0.3, ly, -5 + lx], [2.7 + k.r() * 0.3, ly, -5 + lx], 0.3, 0.27, 0x6f5843, true);
       // steam-era winch on skids
       for (const z of [-0.6, 0.6]) k.pole([-1.3, 0.14, z], [1.3, 0.14, z], 0.14, 0.13, 0x5a4a3a, true);

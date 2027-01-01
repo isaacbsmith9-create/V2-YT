@@ -83,6 +83,7 @@ export function giveOrDrop(item: string, qty: number, fresh?: number) {
   return added;
 }
 export function takeDrop(id: number) {
+  P.reach = 1;
   const d = useGame.getState().drops.find((x) => x.id === id);
   if (!d) return;
   const n = invAdd(d.item, d.qty, d.fresh);
@@ -511,6 +512,7 @@ export function itemLabel(id: string) {
 }
 
 export function drink(id: 'bottle_full' | 'bottle_clean' | 'stream') {
+  P.reach = 1;
   const s = useGame.getState();
   const v: Vitals = { ...s.vitals };
   audio.play('drink');
@@ -596,6 +598,7 @@ export function pickupLabel(type: string): string {
 }
 
 export function gatherPickup(p: Pickup) {
+  P.reach = 1;
   const s = useGame.getState();
   const mapped = PICK_MAP[p.type];
   const item = mapped ? mapped.item : p.type;
@@ -629,6 +632,7 @@ export function gatherPickup(p: Pickup) {
 
 export const BUSH_REGROW_H = 24;
 export function gatherBush(p: Pickup) {
+  P.reach = 1;
   const s = useGame.getState();
   const t = s.gathered[p.id];
   if (t !== undefined && s.day * 24 + s.hour - t < BUSH_REGROW_H) return;
@@ -782,6 +786,7 @@ export function nearestTrack(range: number): Track | null {
 }
 
 export function butcher(id: number) {
+  P.reach = 1;
   const s = useGame.getState();
   const c = s.carcasses.find((x) => x.id === id);
   if (!c) return;

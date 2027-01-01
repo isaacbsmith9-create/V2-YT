@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useGame, setScreen, addJournal, DEFAULT_SETTINGS } from '../game/store';
-import type { Settings } from '../game/store';
+import { gfx } from '../game/store';
+import type { GfxKey, Level, Settings } from '../game/store';
 import { lockPointer } from '../App';
 import { listSaves, deleteSave, SlotInfo } from '../game/save';
 import { SAVE_KEYS, startNewGame, saveTo, loadFrom, timeStr } from '../game/actions';
@@ -12,11 +13,22 @@ import { REGION_NAMES } from '../game/world';
 
 const SETTINGS_KEY = 'aw-settings-v1';
 
+/** A sensible first preset for this machine, read from the name of its graphics chip. */
+function suggestedQuality(): Level {
+  try {
+    const gl = document.createElement('canvas').getContext('webgl2'); if (!gl) return 0;
+    const info = gl.getExtension('WEBGL_debug_renderer_info'), name = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)).toLowerCase(); gl.getExtension('WEBGL_lose_context')?.loseContext();
+    if (/swiftshader|llvmpipe|software|basic render/.test(name)) return 0;
+    if (/nvidia|geforce|rtx|gtx|radeon (rx|pro)|apple m\d|arc/.test(name)) return 2;
+    return 1;
+  } catch { return 1; }
+}
 export function loadSettings(): Settings {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
-    if (!raw) return { ...DEFAULT_SETTINGS };
-    return { ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<Settings>) };
+    if (!raw) return { ...DEFAULT_SETTINGS, quality: suggestedQuality() };
+    const old = JSON.parse(raw) as Partial<Settings>;
+    return { ...DEFAULT_SETTINGS, ...old, quality: Math.max(0, Math.min(3, Math.round(Number(old.quality ?? 1)) || 0)) as Level, gfx: { ...(old.gfx ?? {}) } };
   } catch {
     return { ...DEFAULT_SETTINGS };
   }
@@ -31,6 +43,12 @@ function fmtDate(t: number) {
   return t ? new Date(t).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
 }
 
+const LEVELS = ['Low', 'Medium', 'High', 'Ultra'] as const;
+const GFX_ROWS: [GfxKey, string, readonly string[]][] = [
+  ['shadows', 'Shadows', ['Off', 'Medium', 'High', 'Ultra']], ['view', 'View distance', ['Near', 'Medium', 'Far', 'Ultra']], ['vegetation', 'Vegetation', ['Sparse', 'Medium', 'Dense', 'Ultra']],
+  ['effects', 'Effects', ['Off', 'Basic', 'High', 'Ultra']], ['water', 'Water reflections', ['Sky only', 'Medium', 'High', 'Ultra']],
+];
+
 export function SettingsView({ onBack }: { onBack: () => void }) {
   const s = useGame((x) => x.settings);
   useEscape(onBack);
@@ -44,18 +62,27 @@ export function SettingsView({ onBack }: { onBack: () => void }) {
         <label>Mouse sensitivity <input type="range" min={0.3} max={2.5} step={0.05} value={s.sensitivity} onChange={(e) => set({ sensitivity: +e.target.value })} /></label>
         <label>Field of view <input type="range" min={55} max={90} step={1} value={s.fov} onChange={(e) => set({ fov: +e.target.value })} /> <span className="sub">{s.fov}°</span></label>
         <div className="radio-row">
-          <span>Graphics</span>
-          {([0, 1, 2] as const).map((q) => (
-            <button key={q} className={`tab ${s.quality === q ? 'tab-on' : ''}`} onClick={() => set({ quality: q })} type="button">
-              {q === 0 ? 'Performance' : q === 1 ? 'Balanced' : 'High'}
-            </button>
+          <span className="gfx-name">Graphics</span>
+          {LEVELS.map((name, q) => (
+            <button key={name} className={`tab ${s.quality === q ? 'tab-on' : ''}`} onClick={() => set({ quality: q as Level, gfx: {} })} type="button">{name}</button>
           ))}
         </div>
+        <details className="gfx-more">
+          <summary>Adjust individually{Object.keys(s.gfx).length ? ' (customised)' : ''}</summary>
+          {GFX_ROWS.map(([key, name, labels]) => (
+            <div className="radio-row" key={key}>
+              <span className="gfx-name">{name}</span>
+              {labels.map((l, q) => <button key={l} className={`tab ${gfx(s, key) === q ? 'tab-on' : ''}`} onClick={() => set({ gfx: { ...s.gfx, [key]: q as Level } })} type="button">{l}</button>)}
+            </div>
+          ))}
+          <label>Resolution <input type="range" min={0.5} max={1} step={0.05} value={s.scale} onChange={(e) => set({ scale: +e.target.value })} /> <span className="sub">{Math.round(s.scale * 100)}%</span></label>
+        </details>
+        <label>Head movement <input type="range" min={0} max={1} step={0.1} value={s.motion} onChange={(e) => set({ motion: +e.target.value })} /> <span className="sub">{s.motion === 0 ? 'Off' : `${Math.round(s.motion * 100)}%`}</span></label>
         <label className="check"><input type="checkbox" checked={s.invertY} onChange={(e) => set({ invertY: e.target.checked })} /> Invert mouse Y</label>
         <label className="check"><input type="checkbox" checked={s.tips} onChange={(e) => set({ tips: e.target.checked })} /> Show first-day guidance</label>
         <label className="check"><input type="checkbox" checked={s.adaptive} onChange={(e) => set({ adaptive: e.target.checked })} /> Lower resolution automatically when the frame rate drops</label>
         <label className="check"><input type="checkbox" checked={s.showFps} onChange={(e) => set({ showFps: e.target.checked })} /> Show FPS counter</label>
-        <p className="sub">Quality changes draw distance, shadows and anti-aliasing. Volume applies immediately.</p>
+        <p className="sub">A preset sets everything at once. Changing one rebuilds part of the forest, so the picture may pause for a moment.</p>
       </div>
     </Panel>
   );

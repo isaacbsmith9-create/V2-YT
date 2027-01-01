@@ -28,12 +28,23 @@ export interface Carcass { id: number; sp: string; x: number; z: number; t: numb
 export interface Marker { id: number; x: number; z: number; label: string }
 export interface JournalEntry { id: number; day: number; hour: number; title: string; text: string; cat: 'discovery' | 'survival' | 'clue' | 'note' | 'story' }
 
+/** 0 Low, 1 Medium, 2 High, 3 Ultra. */
+export type Level = 0 | 1 | 2 | 3;
+export type GfxKey = 'shadows' | 'view' | 'vegetation' | 'effects' | 'water';
 export interface Settings {
   master: number; ambience: number; sfx: number;
-  sensitivity: number; fov: number; quality: 0 | 1 | 2; showFps: boolean; invertY: boolean; tips: boolean; adaptive: boolean;
+  sensitivity: number; fov: number; quality: Level; showFps: boolean; invertY: boolean; tips: boolean; adaptive: boolean;
+  /** Individual graphics choices that differ from the preset. */
+  gfx: Partial<Record<GfxKey, Level>>;
+  /** Share of the screen's resolution the world is drawn at. */
+  scale: number;
+  /** How strongly the camera moves with the body, 0 to 1. */
+  motion: number;
 }
+/** The level in force for one part of the picture: the player's own choice, otherwise the preset. */
+export function gfx(s: Settings, k: GfxKey): Level { return s.gfx?.[k] ?? s.quality; }
 export const DEFAULT_SETTINGS: Settings = {
-  master: 0.8, ambience: 0.6, sfx: 0.8, sensitivity: 1, fov: 72, quality: 1, showFps: false, invertY: false, tips: true, adaptive: true,
+  master: 0.8, ambience: 0.6, sfx: 0.8, sensitivity: 1, fov: 72, quality: 1, showFps: false, invertY: false, tips: true, adaptive: true, gfx: {}, scale: 1, motion: 1,
 };
 
 export interface WeatherState { kind: WeatherKind; cloud: number; rain: number; wind: number; fog: number; timer: number; gust: number }

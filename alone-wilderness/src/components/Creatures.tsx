@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { mergeParts, wind, env } from './assets';
+import { L, surfaceMaterial } from './gfx/surfaces';
 import { animals, MAX_TRACKS, SPECIES, TRACK_LIFE, tracks } from '../game/wildlife';
 import type { Species } from '../game/wildlife';
 import { projectiles } from '../game/projectiles';
@@ -134,7 +135,7 @@ function printGeometry() {
 
 export function Creatures() {
   const rigs = useMemo(() => {
-    const fur = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, side: THREE.FrontSide });
+    const fur = surfaceMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }), { layer: L.cloth, scale: 3.2, tint: true, strength: 1.1, local: true });
     return KINDS.map((sp) => {
       const r = buildRig(sp), mk = (g: THREE.BufferGeometry, n: number) => { const m = new THREE.InstancedMesh(g, fur, n); m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; m.count = 0; m.setColorAt(0, C.set('#fff')); return m; };
       return { sp, r, body: mk(r.body, CAP), head: mk(r.head, CAP), legs: mk(r.leg, CAP * r.hips.length) };
