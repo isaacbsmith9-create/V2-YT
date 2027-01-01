@@ -3,15 +3,16 @@ import * as THREE from 'three';
 import './shaderpatch.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+import { FXAAPass } from 'three/addons/postprocessing/FXAAPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { N8AOPass } from '../../vendor/N8AO.js';
 import { damp } from './util.js';
 
 export const QUALITY = {
-  low:    { scale: .7,  ao: false, msaa: 0, shadow: 1024, shadowLights: 1, lights: 4, bloom: true,  dof: false, mirror: 0,   probes: .6, crowd: 4,  dist: 160 },
-  medium: { scale: .85, ao: 'Low', msaa: 2, shadow: 1024, shadowLights: 2, lights: 5, bloom: true,  dof: true,  mirror: 0,   probes: .8, crowd: 7,  dist: 240 },
-  high:   { scale: 1,   ao: 'Medium', msaa: 4, shadow: 2048, shadowLights: 2, lights: 7, bloom: true, dof: true, mirror: 512, probes: 1, crowd: 10, dist: 320 },
-  ultra:  { scale: 1.25, ao: 'High', msaa: 4, shadow: 4096, shadowLights: 3, lights: 9, bloom: true, dof: true, mirror: 1024, probes: 1.2, crowd: 14, dist: 420 },
+  low:    { level: 1, scale: .7,  ao: false, msaa: 0, shadow: 1024, shadowLights: 1, lights: 4, bloom: true,  dof: false, mirror: 0,   probes: .6, crowd: 4,  dist: 160 },
+  medium: { level: 2, scale: .85, ao: 'Low', msaa: 2, shadow: 1024, shadowLights: 2, lights: 5, bloom: true,  dof: true,  mirror: 0,   probes: .8, crowd: 7,  dist: 240 },
+  high:   { level: 3, scale: 1,   ao: 'Medium', msaa: 4, shadow: 2048, shadowLights: 2, lights: 7, bloom: true, dof: true, mirror: 512, probes: 1, crowd: 10, dist: 320 },
+  ultra:  { level: 4, scale: 1.25, ao: 'High', msaa: 4, shadow: 4096, shadowLights: 3, lights: 9, bloom: true, dof: true, mirror: 1024, probes: 1.2, crowd: 14, dist: 420 },
 };
 
 const FinalShader = {
@@ -105,7 +106,7 @@ export class Engine {
       this.composer.addPass(p); this.depth = () => buf.depthTexture;
     }
     if (q.bloom) { this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), .13, .5, 1.8); this.composer.addPass(this.bloom); }
-    this.composer.addPass(this.final); this.resize();
+    this.composer.addPass(this.final); if (q.level > 1) this.composer.addPass(new FXAAPass()); this.resize();
   }
   resize() {
     const w = innerWidth || 1280, h = innerHeight || 720, pr = Math.min(devicePixelRatio || 1, 1.5) * this.q.scale * this.dyn;
