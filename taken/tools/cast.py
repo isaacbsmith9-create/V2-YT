@@ -1,0 +1,32 @@
+"""Physical recipes for every character in TAKEN (all adults). Ages in years; sliders 0..1."""
+def P(**k): return k
+C, A, S = dict(caucasian=1), dict(african=1), dict(asian=1)
+CAST = {
+ # --- police
+ 'quill':   P(seed=11, gender=0, age=35, muscle=.55, weight=.44, height=1.72, race=C, facevar=.45, skin='young_caucasian_female', eyes='green', hair='toigo_blunt_bob', hairTint='#5a3322', brows='eyebrow001', outfit='toigo_female_double-breasted_suit', outfitTint='#8e96a8', shoes='shoes04'),
+ 'okafor':  P(seed=23, gender=1, age=41, muscle=.72, weight=.55, height=1.87, race=A, facevar=.6, skin='middleage_african_male', eyes='darkbrown', hair='short04', hairTint='#1a1512', brows='eyebrow002', outfit='male_elegantsuit01', shoes='shoes03', outfitTint='#c8b9a6'),
+ 'marsh':   P(seed=35, gender=0, age=56, muscle=.5, weight=.52, height=1.68, race=C, facevar=.55, skin='old_caucasian_female', eyes='blue', hair='toigo_curled_under_bob', hairTint='#8d857c', brows='eyebrow006', outfit='toigo_female_suit', shoes='shoes04'),
+ 'lindqvist': P(seed=47, gender=1, age=28, muscle=.42, weight=.4, height=1.8, race=C, facevar=.6, skin='young_caucasian_male2', eyes='blue', hair='short03', hairTint='#c9a36a', brows='eyebrow003', outfit='male_casualsuit05', shoes='shoes03'),
+ 'brooks':  P(seed=59, gender=0, age=30, muscle=.6, weight=.48, height=1.7, race=A, facevar=.5, skin='young_african_female', eyes='brown', hair='elvs_reverse_french_braid_bun', hairTint='#1c1613', brows='eyebrow001', outfit='male_casualsuit01', outfitTint='#25304d', dye=True, shoes='shoes03'),
+ 'tillman': P(seed=61, gender=1, age=39, muscle=.66, weight=.6, height=1.83, race=C, facevar=.6, skin='middleage_caucasian_male', eyes='grey', hair='short01', hairTint='#4a3526', brows='eyebrow005', outfit='male_casualsuit01', outfitTint='#25304d', dye=True, shoes='shoes03'),
+ # --- the Ashworth circle and other targets
+ 'julian':  P(seed=73, gender=1, age=33, muscle=.5, weight=.42, height=1.8, race=C, facevar=.5, skin='young_caucasian_male', eyes='brownlight', hair='short02', hairTint='#3a271b', brows='eyebrow003', outfit='male_elegantsuit01', shoes='shoes03'),
+ 'nadia':   P(seed=85, gender=0, age=29, muscle=.5, weight=.44, height=1.65, race=dict(caucasian=.7, african=.1, asian=.2), facevar=.45, skin='young_caucasian_female2', skinTint='#e2cdba', eyes='brown', hair='long01', hairTint='#2a1b14', brows='eyebrow001', outfit='female_casualsuit01', shoes='shoes04', outfitTint='#a65a4a', dye=True),
+ 'evelyn':  P(seed=97, gender=0, age=64, muscle=.42, weight=.46, height=1.64, race=C, facevar=.55, skin='old_caucasian_female', eyes='lightblue', hair='toigo_inverted_bob', hairTint='#c9c4bb', brows='eyebrow007', outfit='female_elegantsuit01', shoes='shoes04', outfitTint='#a79bb0', dye=True),
+ 'priya':   P(seed=101, gender=0, age=27, muscle=.48, weight=.42, height=1.62, race=dict(asian=.45, caucasian=.45, african=.1), facevar=.45, skin='young_asian_female', skinTint='#c9ab92', eyes='darkbrown', hair='ponytail01', hairTint='#17100d', brows='eyebrow008', outfit='female_casualsuit01', shoes='shoes04', outfitTint='#e0cfae', dye=True),
+ 'dana':    P(seed=113, gender=0, age=46, muscle=.5, weight=.45, height=1.74, race=C, facevar=.5, skin='middleage_caucasian_female', eyes='ice', hair='bob02', hairTint='#a8814f', brows='eyebrow004', outfit='toigo_female_suit', outfitTint='#6d7480', shoes='shoes04'),
+ # --- the other side
+ 'renner':  P(seed=127, gender=1, age=40, muscle=.62, weight=.52, height=1.8, race=C, facevar=.65, skin='middleage_caucasian_male', eyes='bluegreen', hair='short04', hairTint='#3b2a1e', brows='eyebrow009', outfit='male_casualsuit05', shoes='shoes04', outfitTint='#6b5f4c', dye=True),
+ 'ivy':     P(seed=139, gender=0, age=31, muscle=.52, weight=.4, height=1.66, race=S, facevar=.45, skin='young_asian_female', eyes='blackbrown', hair='toigo_blunt_bob_with_bangs', hairTint='#14110f', brows='eyebrow008', outfit='male_casualsuit05', shoes='shoes04', outfitTint='#4a4a50', dye=True),
+ 'sable':   P(seed=151, gender=1, age=54, muscle=.62, weight=.56, height=1.9, race=C, facevar=.7, skin='old_caucasian_male', eyes='ice', hair='culturalibre_hair_02', hairTint='#6c6761', brows='eyebrow010', outfit='toigo_male_double-breasted_suit', shoes='shoes03'),
+ # --- the city
+ 'bell':    P(seed=163, gender=1, age=47, muscle=.5, weight=.7, height=1.77, race=C, facevar=.6, skin='middleage_caucasian_male', eyes='brown', hair='short02', hairTint='#5b4a3c', brows='eyebrow005', outfit='toigo_suit_with_jacket_and_bowtie', shoes='shoes03'),
+ 'gus':     P(seed=175, gender=1, age=66, muscle=.48, weight=.76, height=1.7, race=C, facevar=.7, skin='old_caucasian_male', eyes='brown', hair='short01', hairTint='#b9b4ab', brows='eyebrow012', outfit='male_casualsuit03', shoes='shoes02', outfitTint='#a9a48f', dye=True),
+ 'omar':    P(seed=187, gender=1, age=35, muscle=.5, weight=.5, height=1.76, race=dict(caucasian=.75, african=.15, asian=.1), facevar=.6, skin='young_caucasian_male', skinTint='#ddc4ae', eyes='darkbrown', hair='short03', hairTint='#15100d', brows='eyebrow011', outfit='male_casualsuit02', shoes='shoes02', outfitTint='#5d6d5a', dye=True),
+ 'vega':    P(seed=199, gender=1, age=25, muscle=.55, weight=.42, height=1.78, race=dict(caucasian=.7, african=.1, asian=.2), facevar=.6, skin='young_caucasian_male2', skinTint='#dfc8b4', eyes='brown', hair='short02', hairTint='#1d1511', brows='eyebrow003', outfit='male_casualsuit06', shoes='shoes04'),
+ # --- background civilians
+ 'civ1':    P(seed=211, gender=0, age=38, muscle=.45, weight=.6, height=1.66, race=A, facevar=.7, skin='middleage_african_female', eyes='brown', hair='afro01', brows='eyebrow002', outfit='female_elegantsuit01', shoes='shoes04', outfitTint='#7e8fa3', dye=True),
+ 'civ2':    P(seed=223, gender=1, age=30, muscle=.5, weight=.45, height=1.77, race=S, facevar=.7, skin='young_asian_male', eyes='blackbrown', hair='short02', hairTint='#14110f', brows='eyebrow005', outfit='male_casualsuit01', shoes='shoes04'),
+ 'civ3':    P(seed=235, gender=1, age=60, muscle=.5, weight=.55, height=1.76, race=A, facevar=.7, skin='old_african_male', eyes='darkbrown', hair='short04', hairTint='#77716a', brows='eyebrow012', outfit='male_worksuit01', shoes='shoes02'),
+ 'civ4':    P(seed=247, gender=0, age=26, muscle=.5, weight=.45, height=1.7, race=C, facevar=.7, skin='young_caucasian_female2', eyes='deepblue', hair='braid01', hairTint='#b98d55', brows='eyebrow006', outfit='female_casualsuit01', shoes='shoes04', outfitTint='#8fa69a', dye=True),
+}
