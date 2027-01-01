@@ -35,8 +35,8 @@ function forearm() {
 }
 const Z = new THREE.Vector3(0, 0, 1);
 /** Turn the hand round its tool so the palm meets the wrist, given the tool's resting rotation. */
-function pose(r: [number, number, number], side: 1 | -1) {
-  const d = new THREE.Vector3(0.3 * side, -0.5, 0.82).normalize().applyQuaternion(new THREE.Quaternion().setFromEuler(new THREE.Euler(...r)).invert());
+function pose(r: [number, number, number], side: 1 | -1, away: [number, number, number] = [0.3, -0.5, 0.82]) {
+  const d = new THREE.Vector3(away[0] * side, away[1], away[2]).normalize().applyQuaternion(new THREE.Quaternion().setFromEuler(new THREE.Euler(...r)).invert());
   return { arm: new THREE.Quaternion().setFromUnitVectors(Z, d), turn: Math.atan2(d.x, d.z) - Math.atan2(0.03 * side, 0.026), at: new THREE.Vector3(d.x, 0, d.z).normalize().multiplyScalar(0.036) };
 }
 const cyl = (r0: number, r1: number, h: number, n = 9) => new THREE.CylinderGeometry(r1, r0, h, n);
@@ -77,7 +77,7 @@ function Hands() {
   const swapT = useRef(1), shown = useRef<string | null>(null);
   const res = useMemo(() => ({
     hand: fist(1), left: fist(-1), arm: forearm(),
-    poses: Object.fromEntries(Object.entries(GRIP).map(([k, v]) => [k, pose(v.r, k === 'bow' ? -1 : 1)])), draw: pose([0, 0, 0], 1),
+    poses: Object.fromEntries(Object.entries(GRIP).map(([k, v]) => [k, pose(v.r, k === 'bow' ? -1 : 1)])), draw: pose(GRIP.bow.r, 1, [0.9, -0.5, 0.12]),
     tools: Object.fromEntries(Object.entries(TOOLS).map(([k, t]) => [k, { wood: t.wood.length ? mergeParts(t.wood) : null, metal: t.metal.length ? mergeParts(t.metal) : null }])),
     skin: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78 }), wood: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72 }), metal: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.36, metalness: 0.5 }),
     cord: new THREE.MeshStandardMaterial({ color: '#d9cfb0', roughness: 0.9 }),
@@ -102,10 +102,10 @@ function Hands() {
     }
     if (held === 'bow') {
       const d = P.draw, raise = P.drawing ? Math.min(1, d * 4) : 0;
-      o.position.x += raise * 0.07; o.position.y += raise * 0.07; o.rotation.z += raise * 0.16;
-      const nock = 0.15 + d * 0.24;
+      o.position.x += raise * 0.07; o.position.y += raise * 0.06; o.position.z -= raise * 0.1; o.rotation.z += raise * 0.16;
+      const nock = 0.15 + d * 0.2;
       strings.forEach((r, i) => { const k = i ? -1 : 1, c = r.current; if (!c) return; const dy = -k * 0.62, dz = nock - 0.15, len = Math.hypot(dy, dz); c.position.set(0, k * 0.31, 0.15 + dz / 2); c.scale.set(1, len, 1); c.rotation.x = Math.atan2(dz, dy); });
-      if (right.current) { right.current.visible = P.drawing; right.current.position.set(0.012, -0.02, nock + 0.02); }
+      if (right.current) { right.current.visible = P.drawing; right.current.position.set(0.03, -0.045, nock + 0.03); }
       if (arrow.current) { arrow.current.visible = invCount('arrow') > 0 && (P.drawing || P.swing <= 0); arrow.current.position.set(0.012, 0.018, nock - 0.38); }
     }
     if (held === 'fishing_rod') { o.updateWorldMatrix(true, false); rodTip.set(0, 1.59, 0).applyMatrix4(o.matrixWorld); }
@@ -118,7 +118,7 @@ function Hands() {
       {tool?.metal && <mesh geometry={tool.metal} material={res.metal} />}
       {bow && <>
         {strings.map((r, i) => <mesh key={i} ref={r} material={res.cord}><cylinderGeometry args={[0.0018, 0.0018, 1, 4]} /></mesh>)}
-        <group ref={right} visible={false}><Hand geo={res.hand} arm={res.arm} pose={res.draw} mat={res.skin} /></group>
+        <group ref={right} visible={false} scale={0.8}><Hand geo={res.hand} arm={res.arm} pose={res.draw} mat={res.skin} /></group>
         <group ref={arrow}><mesh rotation={[Math.PI / 2, 0, 0]} material={res.wood}><cylinderGeometry args={[0.0042, 0.0042, 0.76, 6]} /></mesh><mesh position={[0, 0, -0.4]} rotation={[-Math.PI / 2, 0, 0]} material={res.metal}><coneGeometry args={[0.011, 0.05, 5]} /></mesh>{[0, 2.1, 4.2].map((a) => <mesh key={a} position={[Math.sin(a) * 0.011, Math.cos(a) * 0.011, 0.31]} rotation={[0, 0, -a]} material={res.cord}><boxGeometry args={[0.001, 0.02, 0.08]} /></mesh>)}</group>
       </>}
     </group>

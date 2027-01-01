@@ -8,7 +8,6 @@ import {
 } from '../game/actions';
 import { WATER_Y } from '../game/constants';
 import { REGION_NAMES, POIS, TRAILS, LAKE, RIVER, getHeight, regionAt } from '../game/world';
-import { CAMPS_HINT } from './hints';
 import { WEATHER } from '../game/weather';
 import { timeStr } from '../game/actions';
 
@@ -170,7 +169,7 @@ export function Crafting() {
               </div>
             );
           })}
-          <p className="sub">{CAMPS_HINT}</p>
+          <p className="sub">Choose a structure, then left-click where it should stand. Dry, sheltered ground away from the shore makes the best camp.</p>
         </div>
       )}
     </Panel>
@@ -284,7 +283,9 @@ function buildBaseMap() {
     const r = regionAt(x, z);
     let [R, G, B] = colors[r];
     if (h < WATER_Y - 0.1) { R = 44; G = 76; B = 84; }
-    const shade = 0.85 + Math.max(-0.15, Math.min(0.15, h / 120));
+    // Light from the north-west picks out ridges and valleys
+    const relief = (h - getHeight(x + 9, z + 9)) * 0.09;
+    const shade = 1.25 + Math.max(-0.4, Math.min(0.4, relief)) + Math.max(-0.1, Math.min(0.25, h / 160));
     const k = (j * MAP_SIZE + i) * 4;
     img.data[k] = R * shade; img.data[k + 1] = G * shade; img.data[k + 2] = B * shade; img.data[k + 3] = 255;
   }
@@ -301,33 +302,39 @@ export function MapPanel() {
   const structures = useGame((s) => s.structures);
   const pos = useGame((s) => s.pos);
   const [hover, setHover] = useState<string>('');
-  const SIZE = 620;
-  const toPx = (x: number, z: number) => [((x + 1000) / 2000) * SIZE, ((z + 1000) / 2000) * SIZE];
+  const [zoom, setZoom] = useState(2.5);
+  const SIZE = 620, span = 2000 / zoom, edge = 1000 - span / 2;
+  const mx = Math.max(-edge, Math.min(edge, pos.x)) - span / 2, mz = Math.max(-edge, Math.min(edge, pos.z)) - span / 2;
+  const toPx = (x: number, z: number) => [((x - mx) / span) * SIZE, ((z - mz) / span) * SIZE];
   useEffect(() => {
     const c = canvasRef.current;
     if (!c) return;
     const ctx = c.getContext('2d')!;
     ctx.clearRect(0, 0, SIZE, SIZE);
     ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(buildBaseMap(), 0, 0, SIZE, SIZE);
-    // fog of war
-    ctx.fillStyle = 'rgba(18,20,18,0.78)';
-    ctx.fillRect(0, 0, SIZE, SIZE);
-    ctx.globalCompositeOperation = 'destination-out';
-    ctx.fillStyle = '#000';
+    const src = (v: number) => ((v + 1000) / 2000) * MAP_SIZE;
+    ctx.drawImage(buildBaseMap(), src(mx), src(mz), MAP_SIZE / zoom, MAP_SIZE / zoom, 0, 0, SIZE, SIZE);
+    // Ground you have not walked stays under a veil, built separately so it never cuts into the map itself
+    const veil = document.createElement('canvas'); veil.width = veil.height = SIZE;
+    const vx = veil.getContext('2d')!;
+    vx.fillStyle = 'rgba(24,27,24,0.8)';
+    vx.fillRect(0, 0, SIZE, SIZE);
+    vx.globalCompositeOperation = 'destination-out';
     for (const key of explored) {
       const [cx, cz] = key.split(',').map(Number);
       const [px, py] = toPx(cx * 30, cz * 30);
-      const s = (30 / 2000) * SIZE;
-      ctx.fillRect(px, py, s + 1, s + 1);
+      const s = (30 / span) * SIZE;
+      vx.fillRect(px - 0.5, py - 0.5, s + 1, s + 1);
     }
-    ctx.globalCompositeOperation = 'source-over';
+    ctx.filter = `blur(${2 * zoom}px)`; ctx.drawImage(veil, 0, 0); ctx.filter = 'none';
+    // The blur thins out at the border; paper over it
+    ctx.strokeStyle = 'rgba(24,27,24,0.9)'; ctx.lineWidth = 4 * zoom; ctx.strokeRect(0, 0, SIZE, SIZE);
     // lake and river outlines
     ctx.strokeStyle = 'rgba(200,220,220,0.35)';
     ctx.lineWidth = 1;
     ctx.beginPath();
     const [lx, lz] = toPx(LAKE.x, LAKE.z);
-    ctx.arc(lx, lz, (LAKE.r / 2000) * SIZE, 0, Math.PI * 2);
+    ctx.arc(lx, lz, (LAKE.r / span) * SIZE, 0, Math.PI * 2);
     ctx.stroke();
     ctx.beginPath();
     RIVER.forEach(([x, z], i) => { const [px, py] = toPx(x, z); if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py); });
@@ -350,10 +357,11 @@ export function MapPanel() {
       const [px, py] = toPx(p.x, p.z);
       // Only the dock is marked on the scrap of map you start with.
       const known = discovered.includes(p.id);
-      if (!known && p.id !== 'dock') continue;
+      if ((!known && p.id !== 'dock') || px < 0 || py < 0 || px > SIZE || py > SIZE) continue;
       ctx.fillStyle = known ? '#e9e4d6' : 'rgba(233,228,214,0.45)';
       ctx.beginPath(); ctx.arc(px, py, 5, 0, Math.PI * 2); ctx.fill();
-      ctx.fillText(p.name, px + 8, py + 4);
+      const wide = ctx.measureText(p.name).width;
+      ctx.fillText(p.name, px + 12 + wide > SIZE ? px - 8 - wide : px + 8, py + 4);
     }
     for (const st of structures) {
       const [px, py] = toPx(st.x, st.z);
@@ -374,26 +382,26 @@ export function MapPanel() {
     ctx.fillStyle = '#f2efe6';
     ctx.beginPath(); ctx.moveTo(0, -9); ctx.lineTo(6, 7); ctx.lineTo(0, 3); ctx.lineTo(-6, 7); ctx.closePath(); ctx.fill();
     ctx.restore();
-  }, [explored, discovered, markers, structures, pos.x, pos.z, pos.yaw]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [explored, discovered, markers, structures, pos.x, pos.z, pos.yaw, zoom]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
-    const x = ((e.clientX - rect.left) / rect.width) * 2000 - 1000;
-    const z = ((e.clientY - rect.top) / rect.height) * 2000 - 1000;
+    const x = ((e.clientX - rect.left) / rect.width) * span + mx;
+    const z = ((e.clientY - rect.top) / rect.height) * span + mz;
     const label = `Marker ${markers.length + 1}`;
     placeMarker(label, x, z);
   };
   const onMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
-    const x = ((e.clientX - rect.left) / rect.width) * 2000 - 1000;
-    const z = ((e.clientY - rect.top) / rect.height) * 2000 - 1000;
+    const x = ((e.clientX - rect.left) / rect.width) * span + mx;
+    const z = ((e.clientY - rect.top) / rect.height) * span + mz;
     setHover(explored.includes(`${Math.floor(x / 30)},${Math.floor(z / 30)}`) ? REGION_NAMES[regionAt(x, z)] : 'Unexplored');
   };
   return (
     <Panel title="Map" wide onClose={() => closeTo('playing')}
-      footer={<span className="sub">Click to drop a marker. Explored ground is revealed as you walk. {hover}</span>}>
+      footer={<span className="sub">Click to drop a marker, scroll to zoom. Explored ground is revealed as you walk. {hover}</span>}>
       <div className="map-wrap">
-        <canvas ref={canvasRef} width={SIZE} height={SIZE} className="map" onClick={onClick} onMouseMove={onMove} />
+        <canvas ref={canvasRef} width={SIZE} height={SIZE} className="map" onClick={onClick} onMouseMove={onMove} onWheel={(e) => setZoom((z) => Math.max(1, Math.min(6, z * (e.deltaY < 0 ? 1.2 : 1 / 1.2))))} />
         <div className="map-legend">
           <p><span className="dot dot-poi" /> Discovered place</p>
           <p><span className="dot dot-camp" /> Camp structure</p>

@@ -13,7 +13,6 @@ export const JUMP_VELOCITY = 4.2;
 export const GRAVITY = 14;
 export const PLAYER_RADIUS = 0.35;
 export const INTERACT_RANGE = 2.4;
-export const VIEW_CHUNK_RADIUS = 4;  // chunks loaded around the player (medium quality)
 export const WORLD_HALF = 1000;        // world spans -1000..1000 on X and Z
 export const SAVE_SLOTS = 3;
 export const AUTOSAVE_SEC = 150;

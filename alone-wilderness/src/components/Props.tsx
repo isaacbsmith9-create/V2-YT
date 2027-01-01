@@ -331,7 +331,7 @@ export function Structures() {
   return <group>{list.map((s) => <Camp key={s.id} s={s} />)}<Pois /></group>;
 }
 
-const ghostMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.38, depthWrite: false, color: '#8fb07c' });
+const ghostMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.62, depthWrite: false, color: '#8fb07c' });
 export function BuildGhost() {
   const plan = useGame((s) => s.buildPlan);
   const ref = useRef<THREE.Group>(null);

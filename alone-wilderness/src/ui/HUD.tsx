@@ -55,11 +55,12 @@ export function HUD() {
       <div className="hud-bottom-right">
         <div className="held">{s.held ? `${ITEMS[s.held]?.name ?? s.held}${s.held === 'bow' ? ` · ${s.inv.reduce((a, x) => a + (x.id === 'arrow' ? x.qty : 0), 0)} arrows` : ''}${ITEMS[s.held]?.durability ? ` · ${Math.round(((s.durability[s.held] ?? ITEMS[s.held].durability!) / ITEMS[s.held].durability!) * 100)}%` : ''}` : 'Hands empty'}</div>
         {s.flashlight && <div className="held">Flashlight on</div>}
-        {s.buildPlan && <div className="held">Placing {STRUCTURES.find((x) => x.id === s.buildPlan)?.name.toLowerCase()} — LMB place, RMB cancel</div>}
       </div>
       {s.tip && !s.sleeping && <div className="tip">{s.tip}</div>}
       <div className="crosshair" style={P.drawing ? { transform: `translate(-50%, -50%) scale(${3.2 - P.draw * 2})` } : undefined} />
-      {s.prompt && <div className="prompt">{s.prompt}</div>}
+      {s.buildPlan
+        ? <div className="prompt">{STRUCTURES.find((x) => x.id === s.buildPlan)?.name}: left-click to build, right-click to cancel</div>
+        : s.prompt && <div className="prompt">{s.prompt}</div>}
       {s.fishing.state !== 'idle' && <div className="fish-state">{s.fishing.state === 'bite' ? 'The line jerks — press E' : 'Waiting for a bite…'}</div>}
       <div className="messages">
         {s.msgs.filter((m) => performance.now() - m.t < 7000).slice(-4).map((m) => <div key={m.id} className={`msg msg-${m.tone}`}>{m.text}</div>)}

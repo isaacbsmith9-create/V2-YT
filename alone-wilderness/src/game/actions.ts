@@ -243,7 +243,6 @@ export function startBuild(def: StructureDef): boolean {
   if (!hasAll(def.needs)) { pushMessage('You lack materials for that.', 'warn'); return false; }
   if (def.tool && !hasTool(def.tool)) { pushMessage(`You need a ${ITEMS[def.tool].name} to build this.`, 'warn'); return false; }
   useGame.setState({ buildPlan: def.id, screen: 'playing' });
-  pushMessage(`Place the ${def.name}. Left-click to build, right-click to cancel.`, 'info');
   return true;
 }
 export function cancelBuild() {
