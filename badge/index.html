@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Badge: Westbridge</title>
+<meta name="claude:search" content="A playable 3D open-world police game prototype that runs in the browser. Walk a uniformed officer around a detailed American downtown district, get into a patrol SUV, and drive through traffic with lights and siren, in first or third person. Realistic daylight, golden hour, night and rain, with wet-road reflections. Similar in spirit to open-world driving and police simulators.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#0b0e11">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"./lib/three.module.js","postprocessing":"./lib/postprocessing.js","n8ao":"./lib/N8AO.js","three/examples/jsm/postprocessing/Pass.js":"./lib/addons/Pass.js","three/addons/":"./lib/addons/"}}</script>
+</head>
+<body data-s="load">
+<canvas id="c" aria-label="Game view"></canvas>
+<div id="fade"></div>
+
+<section id="load" data-screen="load">
+  <h1>BADGE</h1>
+  <div class="bar"><i></i></div>
+  <p>Starting up</p>
+</section>
+
+<section id="menu" data-screen="menu pause">
+  <h1>BADGE</h1>
+  <p class="sub">Westbridge Police Department</p>
+  <nav aria-label="Main menu"></nav>
+  <p class="foot">Stage 1 build: Civic Center district</p>
+</section>
+
+<section id="settings" class="sheet" data-screen="settings">
+  <h2>Settings</h2>
+  <div class="rows"></div>
+  <button class="back">Back</button>
+</section>
+
+<section id="controls" class="sheet" data-screen="controls">
+  <h2>Controls</h2>
+  <div class="keys">
+    <div><h3>On foot</h3><dl>
+      <dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>Move</dd>
+      <dt><kbd>Shift</kbd></dt><dd>Sprint</dd>
+      <dt><kbd>Alt</kbd></dt><dd>Walk slowly</dd>
+      <dt>Mouse</dt><dd>Look</dd>
+      <dt><kbd>F</kbd></dt><dd>Get in the cruiser</dd></dl></div>
+    <div><h3>Driving</h3><dl>
+      <dt><kbd>W</kbd> <kbd>S</kbd></dt><dd>Accelerate, brake and reverse</dd>
+      <dt><kbd>A</kbd> <kbd>D</kbd></dt><dd>Steer</dd>
+      <dt><kbd>Space</kbd></dt><dd>Handbrake</dd>
+      <dt><kbd>Q</kbd></dt><dd>Lightbar: cruise, pursuit, off</dd>
+      <dt><kbd>E</kbd></dt><dd>Siren: wail, yelp, off</dd>
+      <dt><kbd>H</kbd></dt><dd>Horn</dd>
+      <dt><kbd>L</kbd></dt><dd>Headlights</dd>
+      <dt><kbd>C</kbd></dt><dd>Chase or driver's seat camera</dd>
+      <dt><kbd>F</kbd></dt><dd>Get out</dd></dl></div>
+    <div><h3>Anywhere</h3><dl>
+      <dt><kbd>M</kbd></dt><dd>District map</dd>
+      <dt><kbd>O</kbd></dt><dd>Photo mode: free camera</dd>
+      <dt><kbd>Esc</kbd></dt><dd>Pause</dd></dl>
+      <p>A standard gamepad works too: triggers drive, left stick steers, Y gets in and out. On a phone, drag the left side to move and the right side to look.</p></div>
+  </div>
+  <button class="back">Back</button>
+</section>
+
+<section id="map" data-screen="map"><canvas></canvas><button id="mapx">Close map</button></section>
+
+<div id="hud">
+  <div id="radio" role="status"><b></b><span></span></div>
+  <div id="mini"><canvas></canvas></div>
+  <div id="sign"><span id="street"></span></div>
+  <div id="time"></div><div id="fps"></div>
+  <div id="prompt"><kbd></kbd><span></span></div>
+  <div id="dash"><div class="lamps"><span class="l1">Lights</span><span class="l2">Siren</span><span class="l3">Headlights</span></div><div class="sp"><strong id="mph">0</strong><em>mph</em><b id="gear">P</b></div><div id="rpm"><i></i></div></div>
+</div>
+
+<div id="touch">
+  <div class="stick"><div class="nub"></div></div>
+  <div class="tb foot"><button data-k="sprint">Run</button><button data-k="use" class="use">Get in</button></div>
+  <div class="tb drive"><button data-k="brake" class="ped">Brake</button><button data-k="gas" class="ped">Gas</button></div>
+  <div class="tb aux"><button data-k="lights">Lights</button><button data-k="siren">Siren</button><button data-k="horn">Horn</button><button data-k="cam">View</button><button data-k="use">Get out</button></div>
+  <button data-k="pause" class="tp" aria-label="Pause"><i></i><i></i></button>
+</div>
+<div id="photohint">Photo mode. Move with WASD, rise with E, sink with Q, scroll to zoom, O to leave.</div>
+<button id="photox">Leave photo mode</button>
+<noscript>Badge needs JavaScript and WebGL 2.</noscript>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>

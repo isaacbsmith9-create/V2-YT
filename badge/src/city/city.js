@@ -1,0 +1,66 @@
+// Westbridge Civic Center: hand-planned lots, surrounding ring, skyline, and everything that ties them together.
+import * as THREE from 'three';
+import { GB, RNG } from '../geo.js';
+import { V, H, SW, CURB, BLOCKS, OUT, block } from './layout.js';
+import { enhance, G } from '../engine.js';
+import { glassMaterial, wallMaterial, walkMaterial, skylineMaterial, leafMaterial, signMaterial, plain } from '../materials.js';
+import { STYLE } from './facades.js';
+import { signAtlas, SHOPS } from './signs.js';
+import * as LM from './landmarks.js';
+import { buildStreets } from './streets.js';
+import { buildProps } from './props.js';
+import { bakeSky, bakeLamps } from './bake.js';
+
+const LOT = (c, r) => { const b = block(c, r); return { x0: b.x0 + SW, x1: b.x1 - SW, z0: b.z0 + SW, z1: b.z1 - SW }; };
+/** split a street frontage into lots. side: which face is the street; list: [width|0, spec] (0 = share the rest) */
+function row(L, side, from, to, depth, list) { const fix = list.reduce((s, l) => s + l[0], 0), free = list.filter(l => !l[0]).length, sh = free ? (to - from - fix) / free : 0; let p = from; return list.map(([w, o]) => { const a = p, b = p += w || sh, r = side === 'N' ? { x0: a, x1: b, z0: L.z0, z1: L.z0 + depth } : side === 'S' ? { x0: a, x1: b, z0: L.z1 - depth, z1: L.z1 } : side === 'W' ? { x0: L.x0, x1: L.x0 + depth, z0: a, z1: b } : { x0: L.x1 - depth, x1: L.x1, z0: a, z1: b }; return { ...r, ...o }; }); }
+const w = (fl, o = {}) => ({ s: 'walkup', fl, ...o }), lo = (fl, o = {}) => ({ s: 'loft', fl, ...o }), gr = (fl, o = {}) => ({ s: 'grid', fl, ...o }), fx = (fl, o = {}) => ({ s: 'flats', fl, ...o }), de = (fl, o = {}) => ({ s: 'deco', fl, ...o }), to = (fl, o = {}) => ({ s: 'tower', fl, ...o });
+
+function plan() {
+  const P = {}; let L = LOT(1, 1); P['1,1'] = [{ x0: L.x0, x1: -152, z0: -113, z1: L.z1, ...to(31, { name: 'MERIDIAN PLAZA', tint: [.17, .25, .30], mast: 14 }) }, { x0: -149, x1: L.x1, z0: -117, z1: L.z1, ...de(0, { tiers: [[9, 0], [6, 3.2], [3, 3]], tint: [.98, .90, .78] }) }, ...row(L, 'N', L.x0, L.x1, 21, [[0, w(5, { fe: 'N' })], [0, w(4)], [0, w(6, { fe: 'N' })], [19, lo(5)]]), { x0: -136, x1: L.x1, z0: -133, z1: -117.02, ...gr(9) }];
+  L = LOT(2, 1); P['2,1'] = [{ x0: L.x0, x1: -64, z0: -117, z1: L.z1, ...de(0, { tiers: [[11, 0], [3, 2.6]], name: 'HOTEL ARDMORE', hotel: 1, tint: [.86, .72, .58], spand: [.05, .10, .09, .4, .4] }) }, { x0: -61, x1: -26, z0: -121, z1: L.z1, ...de(0, { tiers: [[15, 0], [7, 3.4], [5, 3.4]], name: 'LIBERTY TOWER', shops: false, crown: 1 }) }, { x0: -23, x1: L.x1, z0: -124, z1: L.z1, ...to(24, { tint: [.30, .33, .30], fin: 1.5, fd: .5, fc: [.34, .27, .18, .35, .8], stone: [.72, .68, .62] }) }, ...row(L, 'N', L.x0, L.x1, 22, [[0, lo(6, { fe: 1 })], [0, w(5, { fe: 'N' })], [0, w(4)], [0, w(6, { fe: 'N' })], [18, fx(7)]])];
+  L = LOT(3, 1); P['3,1'] = [{ x0: L.x0, x1: 62, z0: -110, z1: L.z1, ...gr(13, { name: 'WESTBRIDGE MUNICIPAL', mast: 9 }) }, { x0: 65.5, x1: L.x1, z0: -117, z1: L.z1, ...to(27, { tint: [.10, .13, .16], fin: 3, fc: [.05, .055, .06, .3, .7], belt: 9, name: 'HARBOR TRUST', stone: [.20, .20, .21] }) }, ...row(L, 'N', L.x0, L.x1, 23, [[0, lo(5)], [0, w(5, { fe: 'N' })], [0, lo(6, { tank: true })]]), { x0: L.x0, x1: 46, z0: -134.68, z1: -110.02, ...w(5, { fe: 'W' }) }];
+  L = LOT(4, 1); P['4,1'] = [{ x0: L.x0, x1: 147, z0: -112, z1: L.z1, ...fx(11, { mat: 'brickC' }) }, ...row(L, 'S', 147, L.x1, 20, [[0, w(5, { fe: 'S' })], [0, w(4)], [0, w(5, { tank: true })]]), ...row(L, 'N', L.x0, L.x1, 24, [[0, w(5)], [0, lo(5, { fe: 1 })], [22, lo(6)]]), { x0: L.x0, x1: 142, z0: -133.68, z1: -112.02, ...w(4, { fe: 'W' }) }];
+  L = LOT(1, 2); P['1,2'] = [...row(L, 'E', L.z0, L.z1, 27, [[21, de(0, { tiers: [[8, 0], [2, 2.5]], tint: [.92, .88, .80] })], [25, { s: 'theatre' }], [17, w(4, { fe: 'E' })], [0, w(5)]]), ...row(L, 'W', L.z0, L.z1, 25, [[0, lo(6)], [0, w(5, { fe: 'W' })], [0, lo(5, { tank: true })], [0, w(4)]])];
+  L = LOT(4, 2); P['4,2'] = [...row(L, 'W', L.z0, L.z1, 22, [[0, w(5, { fe: 'W' })], [0, w(4, { mat: 'brickC' })], [0, w(6, { fe: 'W' })], [0, w(4)], [0, w(5)]]), ...row(L, 'E', L.z0, L.z1, 26, [[0, lo(7, { tank: true })], [0, fx(9)], [0, lo(5)]])];
+  L = LOT(1, 3); P['1,3'] = [...row(L, 'E', L.z0, L.z1, 24, [[0, w(5)], [0, w(6, { fe: 'E' })], [0, de(0, { tiers: [[10, 0], [3, 2.6]], tint: [.90, .84, .74] })]]), ...row(L, 'W', L.z0, L.z1, 26, [[0, lo(6, { tank: true })], [0, lo(4)]]), { x0: -163.6, x1: -135.5, z0: L.z1 - 20, z1: L.z1, ...w(5) }];
+  L = LOT(2, 3); P['2,3'] = [...row(L, 'N', L.x0, -60, 24, [[0, w(5, { fe: 'N', mat: 'brickA' })], [0, w(4, { mat: 'brickC' })]]), { x0: -60, x1: -28, z0: L.z0, z1: 76, s: 'bank' }, ...row(L, 'N', -28, L.x1, 24, [[0, w(4, { mat: 'brickB' })], [0, w(5, { fe: 'N' })]]), ...row(L, 'S', L.x0, L.x1, 24, [[0, gr(11)], [0, w(6, { fe: 'S' })], [24, to(16, { tint: [.22, .28, .28] })]])];
+  L = LOT(3, 3); P['3,3'] = [...row(L, 'N', L.x0, 58, 23, [[0, w(5, { fe: 'W' })], [0, w(4)], [0, w(5)]]), { x0: 58, x1: L.x1, z0: L.z0, z1: 79, s: 'garage' }, ...row(L, 'S', L.x0, L.x1, 26, [[28, de(0, { tiers: [[12, 0], [4, 3]], tint: [.96, .90, .80] })], [0, w(5)], [0, gr(8)]])];
+  L = LOT(4, 3); P['4,3'] = [...row(L, 'W', L.z0, L.z1, 24, [[0, w(4)], [0, w(6, { fe: 'W' })], [0, lo(5)]]), ...row(L, 'E', L.z0, L.z1, 24, [[0, lo(6, { tank: true })], [0, fx(8)]])];
+  return P;
+}
+/** rim buildings: same kit, simpler massing, taller further out */
+function ring(rng) {
+  const R = {}; for (const b of BLOCKS) { if (b.inner) continue; const L = { x0: b.x0 + SW, x1: b.x1 - SW, z0: b.z0 + SW, z1: b.z1 - SW }, out = []; const pick = h => { const k = rng(); return k < .30 ? w(rng.i(4, 6), { fe: rng.chance(.3) }) : k < .52 ? lo(rng.i(4, 7)) : k < .72 ? fx(rng.i(6, 11)) : k < .88 ? gr(rng.i(7, 13)) : de(0, { tiers: [[rng.i(8, 13), 0], [3, 2.5]], tint: [rng.r(.85, 1), rng.r(.80, .93), rng.r(.7, .85)] }); };
+    const side = b.c === 0 ? 'E' : b.c === 5 ? 'W' : b.r === 0 ? 'S' : 'N', corner = (b.c === 0 || b.c === 5) && (b.r === 0 || b.r === 4), span = side === 'E' || side === 'W' ? [L.z0, L.z1] : [L.x0, L.x1]; let s = [...span]; if (corner) { const near = b.r === 0 ? 1 : 0; s = near ? [L.z1 - 62, L.z1] : [L.z0, L.z0 + 62]; }
+    const n = Math.max(2, Math.round((s[1] - s[0]) / 22)); out.push(...row(L, side, s[0], s[1], 24, Array.from({ length: n }, () => [0, pick()])));
+    if (!corner || true) for (const q of [0, 1]) { // second lot down each side street
+      if (corner && ((b.r === 0) !== (q === 1))) continue; const o = pick(), d = 25, a = 24.02, e = 52; const edge = q ? s[1] : s[0], lo2 = q ? edge - d : edge, hi2 = q ? edge : edge + d; out.push({ ...(side === 'E' ? { x0: L.x1 - e, x1: L.x1 - a, z0: lo2, z1: hi2 } : side === 'W' ? { x0: L.x0 + a, x1: L.x0 + e, z0: lo2, z1: hi2 } : side === 'S' ? { z0: L.z1 - e, z1: L.z1 - a, x0: lo2, x1: hi2 } : { z0: L.z0 + a, z1: L.z0 + e, x0: lo2, x1: hi2 }), ...o }); } R[b.c + ',' + b.r] = out; } return R;
+}
+class Bag { // per-block geometry, one buffer per surface
+  constructor(city, seed) { this.city = city; this.g = {}; this.rng = RNG(seed); this.lamps = city.lamps; }
+  get(k) { return this.g[k] ||= Object.assign(new GB(k === 'glass'), { surf: k === 'm' }); }
+  nextShop() { this.city.shop = (this.city.shop + 1) % SHOPS; if (this.city.shop === 35 && this.rng.chance(.5)) this.city.shop = 0; return (this.city.shop * 7) % SHOPS; }
+}
+const tick = () => new Promise(r => setTimeout(r, 0));
+
+export async function buildCity(scene, tx, q, progress = () => { }) {
+  const city = { scene, lamps: [], boxes: [], circles: [], masses: [], cones: [], far: [], hideInRefl: [], lawns: [], lawnPolys: [], noTree: [[15, -52, 46, 20]], dump: [], shop: 0, mats: {}, buildings: [] }, M = city.mats;
+  M.surf = enhance(new THREE.MeshStandardMaterial({ roughness: .5, metalness: .5 }), { key: 'surf', vc: true, vpars: 'attribute vec4 aSurf; varying vec4 vSf;', vmain: 'vSf=aSurf;', fpars: 'varying vec4 vSf;', fcolor: 'diffuseColor.rgb*=.80+.36*texture2D(uMasks,vec2(vWPos.x+vWPos.z,vWPos.y)/5.0).b;', frough: 'roughnessFactor=mix(vSf.x,vSf.x*.45,uWet*step(.2,vWNor.y));', fafter: 'metalnessFactor=vSf.y;', flight: 'outgoingLight+=vTint*vSf.z*vSf.z*(uNight*7.5+.12);' });
+  const o = { }; M.brickA = wallMaterial(tx, 'brick_red', [2.556, 2.412]); M.brickA.color.setRGB(.80, .90, .95); M.brickB = wallMaterial(tx, 'brick_dark', [2.556, 2.412], 'brick_red'); M.brickC = wallMaterial(tx, 'brick_buff', [2.556, 2.412], 'brick_red'); M.lime = wallMaterial(tx, 'limestone', 2.4); M.conc = wallMaterial(tx, 'concrete', 3); M.gran = walkMaterial(tx, 'granite', 1.8); M.pave = walkMaterial(tx, 'sidewalk', 3);
+  M.grass = wallMaterial(tx, 'grass', 3, null, { color: 0xffffff }); M.grass = walkMaterial(tx, 'grass', 3, 'diffuseColor.rgb*=vec3(2.0,2.0,1.35);'); M.roof = plain('roof', 0xffffff, .92, 0, { grime: true }); M.glass = glassMaterial(); M.bark = wallMaterial(tx, 'bark', 1.2, null, {}); M.leaf = leafMaterial(tx); city.atlas = signAtlas(); M.sign = signMaterial(city.atlas); M.sky = skylineMaterial(); city.leafDepth = new THREE.MeshDepthMaterial({ alphaMap: null, map: tx.leaves, alphaTest: .42 });
+  city.signGB = new GB(); city.fac = []; const order = ['brickA', 'brickB', 'brickC', 'lime', 'conc', 'gran', 'pave', 'grass', 'roof', 'glass', 'm', 'sign'];
+  const finish = (bag, far) => { for (const k of order) { const g = bag.g[k]; if (!g || g.empty) continue; const m = g.mesh(k === 'm' ? M.surf : M[k], !['grass', 'pave', 'sign', 'glass'].includes(k)); m.geometry.computeBoundingSphere(); scene.add(m); if (k === 'glass' || k === 'lime') city.fac.push(m); if (k === 'pave' || k === 'grass') city.hideInRefl.push(m); } };
+  const P = plan(), rr = RNG(99), all = { ...P, ...ring(rr) }, flat = Object.values(all).flat();
+  // which sides face a street, an open court, or a neighbour
+  const faces = b => { const f = {}, c = BLOCKS.find(k => b.x0 >= k.x0 && b.x1 <= k.x1 && b.z0 >= k.z0 && b.z1 <= k.z1), E = { W: b.x0 - c.x0, E: c.x1 - b.x1, N: b.z0 - c.z0, S: c.z1 - b.z1 }; for (const s in E) { if (E[s] < SW + .6) { f[s] = 'street'; continue; } let cov = 0; for (const o of flat) { if (o === b) continue; const g = s === 'W' ? b.x0 - o.x1 : s === 'E' ? o.x0 - b.x1 : s === 'N' ? b.z0 - o.z1 : o.z0 - b.z1; if (g < -.05 || g > 3.2) continue; const ov = s === 'W' || s === 'E' ? Math.min(b.z1, o.z1) - Math.max(b.z0, o.z0) : Math.min(b.x1, o.x1) - Math.max(b.x0, o.x0); if (ov > 0) cov += ov; } f[s] = cov > (s === 'W' || s === 'E' ? b.z1 - b.z0 : b.x1 - b.x0) * .35 ? 'party' : 'open'; } return f; };
+  let i = 0; const keys = Object.keys(all); for (const k of keys) { const bag = new Bag(city, 1000 + i * 37); for (const b of all[k]) { b.faces = faces(b); const fn = b.s === 'theatre' ? LM.theatre : b.s === 'bank' ? LM.bank : b.s === 'garage' ? LM.garage : STYLE[b.s]; const top = fn(bag, b); city.boxes.push([b.x0, b.z0, b.x1, b.z1, top]); let x = { ...b }, y = .15; if (b.tiers) { let base = 7.3; b.tiers.forEach(([n, ins], j) => { x = { x0: x.x0 + ins, x1: x.x1 - ins, z0: x.z0 + ins, z1: x.z1 - ins }; base += n * 3.65; city.masses.push([x.x0, x.z0, x.x1, x.z1, base]); }); } else city.masses.push([b.x0, b.z0, b.x1, b.z1, top]); } finish(bag); progress(.9 * ++i / keys.length, 'Raising the skyline'); await tick(); }
+  { const a = new Bag(city, 5), b = new Bag(city, 6); LM.policeHQ(a, city); LM.square(b, city); finish(a); finish(b); LM.fountainWater(city); } await tick();
+  city.dump.push([-150, -122, 0], [-150, -2, 1.57], [70, -125, 0], [165, -116, 0], [156, -12, 1.57], [-44, 84, 0], [64, 84, 0]);
+  buildStreets(city, tx); await tick(); buildProps(city, M, tx); scene.add(city.signGB.mesh(M.sign, false)); LM.bridge(city, M); await tick();
+  // skyline beyond the district
+  const sk = new GB(), r = RNG(2026); for (let n = 0; n < 420; n++) { const a = r() * 6.2832, d = r.r(330, 980) , x = Math.cos(a) * d + 3, z = Math.sin(a) * d - 20; if (x < -338 && Math.abs(z + 70) < 1e9 && x > -1900) continue; if (Math.abs(x) < 335 && Math.abs(z + 20) < 300) continue; if ([...V.map(v => Math.abs(x - v.x)), ...H.map(h => Math.abs(z - h.z))].some((q, j) => q < 26 && d < 460)) continue; const north = Math.max(0, Math.cos(a + 1.25)), h = (18 + r() ** 2 * 60) * (1 + north * 1.9 * r()), s = r.r(11, 21), t = r.r(11, 21), c = r.pick([[.30, .27, .23], [.22, .24, .26], [.34, .32, .29], [.17, .12, .10], [.12, .15, .18], [.40, .37, .32]]); sk.set(...c); sk.box(x - s, 0, z - t, x + s, h, z + t, 'b'); if (h > 60) { const k = r.r(.55, .85); sk.box(x - s * k, h, z - t * k, x + s * k, h * r.r(1.12, 1.35), z + t * k, 'b'); } if (r.chance(.4)) sk.box(x - 3, h, z - 3, x + 3, h + r.r(3, 7), z + 3, 'b'); if (d < 430) city.masses.push([x - s, z - t, x + s, z + t, h]); }
+  for (let n = 0; n < 150; n++) { const x = -1950 - r() * 500, z = r.r(-1700, 1500), h = (14 + r() ** 3 * 130), s = r.r(14, 34); sk.set(...r.pick([[.30, .27, .23], [.24, .26, .28], [.34, .32, .29]])); sk.box(x - s, -2, z - s, x + s, h, z + s, 'b'); } // the far bank
+  sk.set(.10, .11, .08); sk.box(-2600, -2, -2600, -1930, 9, 2600, 'b'); const so = sk.mesh(M.sky, false, false); scene.add(so); city.skyline = so; for (const s of city.fac.splice(0)) { }
+  bakeSky(city.masses); bakeLamps(city.lamps); progress(1, 'Setting the light'); return city;
+}

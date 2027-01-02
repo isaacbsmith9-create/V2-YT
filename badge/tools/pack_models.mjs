@@ -1,0 +1,8 @@
+import { NodeIO } from '@gltf-transform/core'; import { ALL_EXTENSIONS } from '@gltf-transform/extensions'; import { quantize, dedup, prune, resample, weld } from '@gltf-transform/functions'; import { Logger } from '@gltf-transform/core'; import fs from 'fs'; import path from 'path';
+const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
+for (let i = 2; i < process.argv.length; i += 2) { const [a, b] = [process.argv[i], process.argv[i + 1]]; fs.mkdirSync(path.dirname(b), { recursive: true }); const d = await io.read(a); d.setLogger(new Logger(Logger.Verbosity.ERROR)); const clip = a.includes('/clips/'), car = /\/cars/.test(a);
+  if (car) for (const n of d.getRoot().listNodes()) { const m = n.getMesh(); if (m) { n.setMesh(null); n.addChild(d.createNode(n.getName() + '_mesh').setMesh(m)); } }
+  if (car) for (const m of d.getRoot().listMeshes()) for (const q of m.listPrimitives()) {          // only decals and screens need UVs
+    const n = q.getMaterial().getName(), uv = q.getAttribute('TEXCOORD_0'); if (!/^(livery|plate|screen|mdt|gauges)/.test(n)) { q.setAttribute('TEXCOORD_0', null); continue; }
+    if (n.startsWith('mdt') && uv) { const a = uv.getMin([]), b = uv.getMax([]), v = []; for (let i = 0; i < uv.getCount(); i++) { uv.getElement(i, v); uv.setElement(i, v.map((x, j) => (x - a[j]) / (b[j] - a[j]))); } } }
+  await d.transform(dedup({ propertyTypes: ['Accessor', 'Texture'] }), ...(clip ? [resample({ tolerance: 2e-4 })] : []), ...(car ? [weld()] : []), quantize({ quantizePosition: 14, quantizeNormal: 8, quantizeTexcoord: 14, quantizeWeight: 8 }), prune({ keepAttributes: true })); await io.write(b, d); console.log(path.basename(b), fs.statSync(a).size >> 10, '->', fs.statSync(b).size >> 10, 'KB'); }
