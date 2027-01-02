@@ -36,7 +36,10 @@ Gamepad and touch also work.
 | `src/player.js`, `src/characters.js` | Officer, camera, animation |
 | `src/traffic.js` | Traffic, parked cars, pedestrians |
 | `src/ui.js`, `src/input.js`, `src/audio.js` | Interface, controls, synthesised sound |
+| `src/models.js` | Model loading |
 | `tools/` | Blender and Python scripts that built the assets, and `shot.mjs`, the headless test harness |
 | `docs/TECHNICAL_DIRECTION.md` | Engine decision, visual standards, roadmap |
+
+Some hosts refuse to serve `.glb` files. `node tools/pack_web.mjs <folder>` writes a copy of the game that stores the models as JSON instead.
 
 In the browser console, `BADGE` exposes the running game for testing.

@@ -1,7 +1,7 @@
 // Vehicle rendering: every car in the city (the player's cruiser included) is drawn from a small set of
 // instanced batches. Named glTF materials are baked into vertex attributes so one car costs two draws.
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/GLTFLoader.js';
+import { loadModel } from './models.js';
 import { mergeGeometries } from 'three/addons/BufferGeometryUtils.js';
 import { enhance, G } from './engine.js';
 
@@ -98,9 +98,9 @@ class Batch { // one set of instanced meshes sharing per-instance data
 export class Fleet {
   constructor(scene) { this.scene = scene; this.cars = []; this.sets = {}; this.mats = { body: bodyMaterial(), glass: glassMat() }; this.shell = bodyMaterial(true); this.hiRange = 30; this.midRange = 62; this.loRange = 340; this._m = new THREE.Matrix4(); this._w = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._s = V(1, 1, 1); }
   async load(tx, caps, tick) {
-    uLivery.value = tx.livery; uPlates.value = tx.plates; const L = new GLTFLoader();
+    uLivery.value = tx.livery; uPlates.value = tx.plates;
     await Promise.all(Object.entries(SPECS).map(async ([type, sp]) => {
-      const [hi, lo, far] = await Promise.all(['', '_lod', '_far'].map(x => L.loadAsync(`assets/cars/${sp.file}${x}.glb`).then(g => (tick?.(), g.scene)))); const near = [30 * 30, 0, 0], all = [0, 110 * 110, 260 * 260], mk = (root, suf, cap, range) => {
+      const [hi, lo, far] = await Promise.all(['', '_lod', '_far'].map(x => loadModel(`assets/cars/${sp.file}${x}.glb`).then(g => (tick?.(), g.scene)))); const near = [30 * 30, 0, 0], all = [0, 110 * 110, 260 * 260], mk = (root, suf, cap, range) => {
         const N = n => root.getObjectByName(n + suf), part = (n, c = cap) => { const o = N(n); if (!o) return null; const b = new Batch(this.scene, bake(o, sp.mat), this.mats, c, {}); b.range = range; return b; };
         return { body: part('Body'), wl: part('Wheel_FL', cap * 2), wr: part('Wheel_FR', cap * 2), door: part('Door_FL'), steer: part('Steering'), steerPos: N('Steering')?.position.clone(), taxi: part('TaxiSign') };
       }; const fb = bake(far.getObjectByName('Body_F'), sp.mat), sh = new Batch(this.scene, { body: fb.body, glass: null }, this.mats, 110, { only: 1 }); sh.range = all; const fr = new Batch(this.scene, fb, this.mats, 110, null); fr.range = [0, 0, 0];

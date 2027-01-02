@@ -1,6 +1,7 @@
 // Skinned characters: one shared clip library retargeted by bone name onto every avatar.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/GLTFLoader.js';
+import { loadModel } from './models.js';
 import { clone as cloneSkinned } from 'three/addons/SkeletonUtils.js';
 import { enhance } from './engine.js';
 
@@ -11,7 +12,7 @@ const SKIN = /* glsl */`{ float wrap=clamp(dot(normal,normalize((viewMatrix*vec4
 export class Cast {
   constructor(scene) { this.scene = scene; this.src = {}; this.clips = {}; this.speed = {}; this.actors = []; }
   async load(names, tick) {
-    const L = new GLTFLoader().register(p => { p.textureLoader = new THREE.TextureLoader(p.options.manager); return { name: 'BADGE_image_textures' }; }), get = async u => { const g = await L.loadAsync(u); tick?.(); return g; };
+    const L = new GLTFLoader().register(p => { p.textureLoader = new THREE.TextureLoader(p.options.manager); return { name: 'BADGE_image_textures' }; }), get = async u => { const g = await loadModel(u, L); tick?.(); return g; };
     await Promise.all([...CLIPS.map(async n => { const g = await get(`assets/people/clips/${n}.glb`); this.addClip(n, g.animations[0]); }), ...['officer', ...names].map(async n => { const g = await get(`assets/people/${n}.glb`); this.prep(n, g.scene); })]);
   }
   addClip(name, c) {
